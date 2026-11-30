@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 
 import { getServices } from '../lib/dbHelper';
+import { isDemoUser } from '../lib/runtimeMode';
 
 export default function BookNow() {
   const { currentUser } = useAuth();
@@ -124,8 +125,7 @@ export default function BookNow() {
       createdAt: new Date().toISOString()
     };
 
-    const isDemo = !import.meta.env.VITE_FIREBASE_API_KEY || import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY') || currentUser.uid.startsWith('demo-');
-    if (isDemo) {
+    if (isDemoUser(currentUser)) {
       try {
         const allOrders = JSON.parse(localStorage.getItem('demo_orders') || '[]');
         const newOrderId = `order-${Date.now()}`;
@@ -144,9 +144,10 @@ export default function BookNow() {
     }
 
     try {
+      const token = await currentUser.getIdToken();
       const response = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
       });
 
@@ -165,7 +166,7 @@ export default function BookNow() {
 
   return (
     <div className="book-now-page">
-      <div className="container" style={{ maxWidth: '900px', padding: '120px 20px 60px' }}>
+      <div className="container" style={{ maxWidth: '900px', padding: '40px 20px 60px' }}>
         
         {/* Top Quick Links */}
         <div className="quick-book-cards">
@@ -180,7 +181,7 @@ export default function BookNow() {
               <p>Tap to text us directly for quick bookings</p>
             </div>
           </a>
-          <a href="mailto:support@runmyerrand.com" className="quick-card email-card glass-card">
+          <a href="mailto:info@runmyerrandgh.com" className="quick-card email-card glass-card">
             <div className="quick-icon email-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>

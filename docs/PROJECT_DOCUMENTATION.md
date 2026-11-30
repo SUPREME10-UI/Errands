@@ -1,0 +1,372 @@
+# Run My Errand — Project Documentation
+
+This guide describes the main application in this repository, how its parts fit together, how to configure and run it, and what its current implementation does. It is based on the source code, not a future-state design.
+
+For requirements and acceptance criteria, see [the SRS](./SRS.md). The canonical MySQL table definitions are in [the schema file](../database/schema.sql).
+
+## 1. Product overview
+
+Run My Errand (RME) is a Ghana-focused service coordination application. Customers can request errands and follow their status. Front desk employees coordinate orders and dispatch riders. Riders work assigned deliveries, share location while in transit, and communicate with customers. Administrators manage orders, staff, services, user roles, enquiries, and staff activity records.
+
+The application has two principal runtime modes:
+
+- **Connected mode:** Firebase Authentication identifies users; the Express API enforces roles and reads/writes application data in MySQL.
+- **Demo mode:** When the frontend Firebase API key is absent or is a placeholder, the client uses mock identities and browser `localStorage` data. This mode does not provide production authentication or persist data to MySQL.
+
+The login screen includes demo shortcuts. In demo mode the client derives a mock role from the email and does not authenticate the password with Firebase. Demo accounts and data are only for UI exploration.
+
+## 2. Roles and capabilities
+
+| Role | Main capabilities |
+| --- | --- |
+| Customer (`user`) | Create a profile, submit errands, view own orders, use order chat, view permitted delivery tracking, and confirm a delivery as complete. |
+| Front desk employee (`employee`) | Review incoming orders, coordinate clients, assign riders, and track active deliveries. |
+| Rider (`rider`) | View assigned deliveries, accept and progress work, set availability, share GPS while in transit, and message customers. |
+| Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, contact messages, and the staff activity log. |
+
+The frontend redirects users to role-appropriate portals, but the API also checks the Firebase token and the role stored in MySQL. Client-side route protection is not the authorization boundary.
+
+## 3. Architecture
+
+```text
+React browser application
+  ├─ Firebase Authentication (identity and sign-in)
+  └─ Express JSON API
+       ├─ MySQL (profiles, orders, services, staff, messages, audit data)
+       ├─ Firebase Admin SDK (token validation and staff login provisioning)
+       └─ SMTP/Gmail (notifications and password setup links)
+```
+
+- **Frontend:** React 19, React Router, Vite, CSS, Tailwind utilities, Radix Select, Lucide icons, and Framer Motion.
+- **Backend:** Express 4 in `server.js`, with Joi validation, Helmet headers, rate limiting, `mysql2`, Firebase Admin, and Nodemailer.
+- **Authentication:** Firebase Authentication provides identity. MySQL `users` rows provide the application's role and profile information.
+- **Persistence:** MySQL stores operational application data. Demo mode stores sample data in browser storage instead.
+- **Maps:** Delivery route and location views use browser geolocation and Google Maps embeds/directions.
+- **Deployment:** The root Vite build writes to `dist/`. Express serves `dist/` when present, otherwise `public/`. `api/index.js` exports the Express app for Vercel.
+
+In development, Vite on port `5173` proxies `/api` and `/js/env-config.js` to Express on port `3000`. For the complete connected application, both processes must be running.
+
+## 4. Repository layout
+
+```text
+.
+├─ api/index.js                  Vercel entry point; exports the Express app
+├─ database/schema.sql           Canonical MySQL CREATE TABLE statements
+├─ docs/
+│  ├─ PROJECT_DOCUMENTATION.md   This guide
+│  └─ SRS.md                     Requirements and acceptance criteria
+├─ public/                       Static images, CSS, legacy HTML/JS assets
+├─ src/
+│  ├─ App.jsx                    React route table and global page layout
+│  ├─ context/AuthContext.jsx    Authentication, profile, and staff session state
+│  ├─ components/                Shared navigation, maps, forms, and UI
+│  ├─ pages/                     Public pages and role-specific portals
+│  ├─ lib/dbHelper.js            Frontend API and demo-mode data helpers
+│  ├─ lib/runtimeMode.js         Demo-mode selection
+│  └─ firebaseConfig.js          Firebase client initialization
+├─ server.js                     Express API, DB initialization, auth, mail
+├─ index.html                    Vite/React entry document
+├─ vite.config.js                Dev proxy and build configuration
+├─ vercel.json                   Vercel rewrites and function file inclusion
+├─ package.json                  Root application scripts and dependencies
+└─ .env                          Local secrets/configuration; ignored by Git
+```
+
+`dist/` is generated build output, not the source of truth. `public/` includes assets and older standalone HTML/JavaScript pages; the current main application routes and screens are implemented under `src/`. The nested `errands/` directory is a separate default React/Vite starter with its own package file; root-level scripts run the RME application, not that starter.
+
+## 5. Frontend routes and screens
+
+The route table is in `src/App.jsx`. Portals are rendered without the public header/footer and are guarded by `ProtectedRoute`.
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `/` | Public | Marketing home page, service overview, and testimonials. |
+| `/about` | Public | Company information, values, and FAQ. |
+| `/services` | Public | Service catalogue and descriptions. |
+| `/contact` | Public | Contact and quote enquiry form. |
+| `/testimonials` | Public | Publicly approved customer testimonials and submission entry point. |
+| `/privacy`, `/terms` | Public | Legal pages. |
+| `/login`, `/signup`, `/logout` | Public entry points | Sign in, create a customer account, and sign out. |
+| `/book-now` | Public page; sign-in required to submit | Standalone errand booking form. |
+| `/dashboard` | Customer | Customer order tracking, map, booking, history, and order conversation. |
+| `/employee` | Front desk employee | Desk overview, incoming orders, rider dispatch, and delivery tracking. |
+| `/rider` | Rider | Rider dashboard, assigned deliveries, route/live map, and completed work. |
+| `/admin` | Administrator | Operations overview, orders, dispatch, tracking, services, staff, activity log, users, and contact enquiries. |
+| `/foundation` | Public redirect | Redirects to the foundation section on `/about`. |
+
+### Customer dashboard
+
+The dashboard has Active Deliveries, Delivery Map, Book an Errand, and Delivery History views. Booking captures service category, pickup and drop-off locations, errand details, and urgency. Displayed service prices and urgency adjustments are client-side estimates; there is no payment processor or payment record in the current API.
+
+### Front desk portal
+
+The front desk portal refreshes its orders and rider roster periodically. Employees review requests, dispatch an available rider, and view routes and GPS updates.
+
+### Rider portal
+
+The rider portal includes My Day, My Deliveries, Route & Live Map, and Completed. A rider can switch between on-duty and off-duty when a linked profile is available. The portal uses the signed-in email to resolve the rider's staff profile.
+
+### Administrator portal
+
+The admin portal has the following sections:
+
+- **Operations Overview:** high-level work summary.
+- **Orders Management:** search/filter, inspect, update, assign, and delete orders.
+- **Rider Dispatch:** queue of work awaiting dispatch.
+- **Delivery Tracking:** current delivery map and location.
+- **Services & Pricing:** create, edit, and delete catalogue entries.
+- **Front Desk & Riders:** create/edit/delete staff profiles and send password setup links.
+- **Staff Activity Log:** staff sign-ins, duty changes, delivery activity, timestamps, and durations.
+- **Clients & System Users:** view accounts and change roles.
+- **Contact Inquiries:** review, update, publish eligible testimonials, and delete messages.
+
+## 6. Main workflows
+
+### Customer account and booking
+
+1. A customer registers through Firebase Authentication.
+2. The client sends the Firebase UID, email, and profile fields to `POST /api/users`; the server only accepts a profile for the authenticated UID.
+3. On sign-in, the client fetches the profile and routes the user to the portal matching the MySQL role.
+4. The customer submits an order. The server verifies ownership and writes it to `orders` with `Pending Assignment`.
+5. The customer can track status, view permitted location, chat, and confirm completion while the order is out for delivery.
+
+### Staff provisioning
+
+1. An administrator creates a front desk or rider profile, including email, type, status, and Ghana Card number.
+2. The server creates or associates a Firebase Auth login, writes the application profile in `users` and the staff record in `riders`, and emails a Firebase password setup link.
+3. Passwords are not stored in MySQL. The admin can send another setup link from the staff edit workflow.
+4. Staff email and type are locked during profile edits to prevent an account/profile role mismatch.
+
+### Order lifecycle
+
+Typical status values include `Pending Assignment`, `Order Ready`, `Assigned`, `Accepted`, `Out for Delivery`, `Completed`, and `Rejected`.
+
+- An employee dispatches a rider and normally sets the order to `Order Ready`.
+- Administrators can use the order-management and approve/reject actions.
+- A rider can accept assigned work, start it, and complete it. The API checks rider assignment and allowed transitions.
+- A customer may only mark their own order complete when it is `Out for Delivery`.
+- Changes to order status or assignment can generate staff activity records.
+
+### GPS and chat
+
+- The rider must grant browser location permission. The client samples GPS via the browser Geolocation API and uploads no more often than every 15 seconds while the order is out for delivery.
+- Authorized clients/staff poll location approximately every 10 seconds. A location timestamp is treated as fresh for 60 seconds by the UI.
+- The server only accepts location changes from the rider linked to the active assignment and returns no coordinates after transit ends.
+- Chat is order-scoped and limited to 2,000 characters per message. The server derives sender role from the authenticated account.
+
+### Staff audit
+
+Employee and rider sessions are recorded with a browser session identifier. The client heartbeats every minute; the server treats a session with no heartbeat for five minutes as stale. Activity records also include duty changes, assignments, and rider delivery transitions. The admin activity endpoint returns up to the latest 500 records.
+
+### Enquiries and testimonials
+
+Contact submissions are validated and saved in MySQL. Standard enquiries require SMTP configuration so notification email can be sent. A testimonial can be saved without SMTP; public testimonial retrieval includes only published entries with recorded consent.
+
+## 7. Backend API reference
+
+All paths below are relative to the application origin. Protected endpoints require `Authorization: Bearer <Firebase ID token>`. Roles are checked against the MySQL user profile.
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /js/env-config.js` | Public | Exposes only the public `VITE_FIREBASE_*` client configuration for legacy static assets. |
+| `POST /api/users` | Signed-in user | Create/update the caller's own profile. |
+| `GET /api/users/:uid` | Self or admin | Read one profile. |
+| `GET /api/users` | Admin | List profiles. |
+| `PUT /api/users/:uid/role` | Admin | Change a user's application role. |
+| `GET /api/services` | Public | Read catalogue and base prices. |
+| `POST /api/services` | Admin | Create/update a service. |
+| `DELETE /api/services/:id` | Admin | Delete a service. |
+| `GET /api/orders` | Signed-in user | List orders according to role: customer-owned, rider-assigned, or staff-wide. |
+| `POST /api/orders` | Customer or admin | Create an order. |
+| `PUT /api/orders/:id` | Signed-in user | Update order fields permitted for the caller's role; includes rider transition and customer ownership checks. |
+| `DELETE /api/orders/:id` | Admin | Delete an order. |
+| `PUT /api/orders/:id/approve` | Admin | Assign/approve an order. |
+| `PUT /api/orders/:id/reject` | Admin | Reject an order. |
+| `GET /api/orders/:id/location` | Signed-in user with order access | Read a permitted active delivery location. |
+| `PUT /api/orders/:id/location` | Assigned rider | Write validated GPS coordinates during transit. |
+| `GET /api/orders/:orderId/messages` | Signed-in user with order access | Read an order conversation. |
+| `POST /api/orders/:orderId/messages` | Signed-in user with order access | Send a message. |
+| `GET /api/riders` | Staff | List the roster; riders are restricted to their linked profile. |
+| `POST /api/riders` | Admin | Create/update a rider or front desk profile and provision/invite a login when needed. |
+| `PUT /api/riders/:id/availability` | Rider | Set own availability to `active` or `inactive`. |
+| `POST /api/riders/:id/password-setup` | Admin | Send a Firebase password setup link. |
+| `DELETE /api/riders/:id` | Admin | Delete a staff profile from the roster. |
+| `GET /api/staff-activity-logs` | Admin | Read recent staff audit records. |
+| `POST /api/staff-audit/sessions` | Employee or rider | Start an audit session. |
+| `PUT /api/staff-audit/sessions/:sessionId` | Owning employee or rider | End an audit session. |
+| `PUT /api/staff-audit/sessions/:sessionId/heartbeat` | Owning employee or rider | Refresh the session's last-seen timestamp. |
+| `GET /api/contact-messages` | Admin | List enquiries/testimonials. |
+| `POST /api/contact-messages` | Public | Submit a validated enquiry or testimonial. |
+| `PUT /api/contact-messages/:id` | Admin | Update status; publishing requires an eligible testimonial and consent. |
+| `DELETE /api/contact-messages/:id` | Admin | Delete a message. |
+| `GET /api/testimonials` | Public | Read up to 50 published, consented testimonials. |
+
+The frontend API helpers and demo-mode implementations are in `src/lib/dbHelper.js`. Validation for users, orders, services, and contact messages is defined in `server.js`.
+
+## 8. MySQL data model
+
+The standalone schema is [database/schema.sql](../database/schema.sql). Select/create the target database before running it; it creates tables, not the database itself. The application also runs this file's repeatable table statements at startup.
+
+| Table | Contents |
+| --- | --- |
+| `users` | Firebase UID (primary key), email, role, name, phone, address, creation timestamp. |
+| `services` | Service ID (primary key), title, badge, description, icon, base price, JSON bullets, creation timestamp. |
+| `orders` | Order ID (primary key), category, pickup/drop-off, description, urgency, client contact, user ID, status, rider and vehicle details, GPS coordinates/update time, creation timestamp. |
+| `riders` | Staff ID (primary key), name, email, phone, vehicle/plate/color, availability status, staff type, Ghana Card number, creation timestamp. Both rider and front desk profiles are stored here. |
+| `staff_activity_logs` | Auto-increment activity ID, staff identifiers/contact/type, event and summary, optional order reference, start/end/duration, unique session ID, and heartbeat timestamp. |
+| `contact_messages` | Contact identity, request, location/category/date/contact preference, privacy consent, rating, publication/read status, timestamp. |
+| `chat_messages` | Message ID, order ID, body, sender identity/type, timestamp. Deleting an order cascades to its chat messages. |
+
+Other than the chat-to-order foreign key, the current schema does not declare foreign keys for user IDs, rider IDs, or audit order IDs. Staff activity indexes are added by server initialization.
+
+### Startup schema and seed behavior
+
+- `CREATE TABLE IF NOT EXISTS` statements live in `database/schema.sql`.
+- `server.js` checks and adds selected columns for older installations, migrates some legacy rider profile data, fills missing audit heartbeat values, and creates staff activity indexes.
+- If the services table is empty, the server seeds the default service catalogue.
+- If there are no admin-role rows, it inserts placeholder admin profile rows. This does **not** create Firebase Auth users; production administrator UIDs must correspond to real Firebase accounts.
+- Schema initialization does not import historical PostgreSQL rows. Data transfer from another database is a separate, unimplemented migration task.
+
+## 9. Configuration (`.env`)
+
+Use the repository's root `.env` as the active local configuration. It is excluded from Git; do not paste secret values into source files or documentation. `.env.example` is not required by the running application.
+
+| Variable | Required/use |
+| --- | --- |
+| `DATABASE_URL` | Required for connected mode. Must be a MySQL URL: `mysql://user:password@host:3306/database`. URL-encode reserved characters in credentials. The database must already exist. |
+| `MYSQL_SSL` | Optional; set to `true` to enable TLS for the MySQL connection. |
+| `VITE_FIREBASE_API_KEY` | Required for real Firebase client authentication. If absent or a placeholder, the frontend enters demo mode. |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase client configuration. |
+| `VITE_FIREBASE_PROJECT_ID` | Firebase client project ID; also used by Firebase Admin if not taken from the service account. |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase client configuration. |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase client configuration. |
+| `VITE_FIREBASE_APP_ID` | Firebase client configuration. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Optional server-side Firebase Admin service-account JSON. Application Default Credentials may be used instead. Never prefix this with `VITE_`. |
+| `SMTP_USER`, `SMTP_PASS` | Gmail SMTP account and app password for notifications and staff setup emails. |
+| `CONTACT_EMAIL` | Optional enquiry recipient; defaults to `info@runmyerrandgh.com`. |
+| `APP_URL` | Optional allowed return URL for Firebase password setup; defaults to the production site URL. Add the origin to Firebase Auth's authorized domains. |
+| `PORT` | Optional Express port; defaults to `3000`. |
+| `NODE_ENV` | Set to `production` in production to suppress stack traces in generic API error responses. |
+| `VERCEL` | Set by Vercel; prevents Express from opening its own listener. |
+
+`VITE_*` values are public client configuration and can be embedded in the built JavaScript. They are not a place for database or Firebase Admin secrets. Restart the Vite/server process after editing `.env`; rebuild the frontend after changing `VITE_*` configuration for a production build.
+
+## 10. Local development and build
+
+Use the root project directory and a Node.js/npm installation compatible with the lockfile.
+
+1. Install dependencies:
+
+   ```powershell
+   npm install
+   ```
+
+2. Configure `.env` with MySQL and Firebase values. Create the target MySQL database first. For Firebase, enable the sign-in provider used by the app and configure Firebase Admin credentials for server-side token verification and account provisioning.
+
+3. Start the API server in one terminal:
+
+   ```powershell
+   npm start
+   ```
+
+   The server defaults to `http://localhost:3000`.
+
+4. Start Vite in another terminal:
+
+   ```powershell
+   npm run dev
+   ```
+
+   Open `http://localhost:5173`. Vite proxies API and environment-config requests to port `3000`.
+
+5. Create a production client build:
+
+   ```powershell
+   npm run build
+   ```
+
+   The output is `dist/`. Start Express with `npm start` to serve the built client and API together.
+
+Other root scripts:
+
+- `npm run dev:client`: alias for `npm run dev`.
+- `npm run preview`: Vite static preview of the built frontend; it is not the Express API server.
+- There is no root `test` or `lint` script configured in `package.json`.
+
+The server begins its HTTP listener independently of asynchronous database initialization. Check server logs for MySQL connection/schema initialization errors before relying on database-backed screens.
+
+## 11. Deployment
+
+### Vercel
+
+- `api/index.js` imports and exports the Express app.
+- `VERCEL` prevents the app from creating a long-running listener.
+- `vercel.json` sends API requests to the API function, rewrites client routes to `index.html`, and includes `database/schema.sql` in the function bundle.
+- Configure all required environment values in the Vercel project settings. Do not upload `.env` to source control.
+- Configure MySQL network access/TLS for the deployment environment and verify the function can reach the database.
+
+### Traditional Node host
+
+- Install dependencies, configure `.env`/host secrets, and make the MySQL database available.
+- Run `npm run build`, then run `npm start` with `NODE_ENV=production`.
+- Allow inbound web traffic to the configured `PORT`; database connectivity is outbound from the app host.
+- Use a process manager or hosting platform to restart the server on failure. Set up MySQL backups separately.
+
+### Database setup or inspection
+
+Open `database/schema.sql` in MySQL Workbench or another MySQL client, select the target database, then execute it to create the tables. The server executes the same schema during startup and also performs incremental legacy-column updates and seed steps. Running the SQL file alone does not seed services/admin profiles or transfer old PostgreSQL data.
+
+## 12. Security and operational behavior
+
+- Helmet sets HTTP security headers and a Content Security Policy; the policy permits the Google Maps frames required by delivery maps.
+- The API validates selected request bodies with Joi and checks Firebase bearer tokens and database roles.
+- General API rate limiting is configured at 100 requests per 15 minutes; sensitive endpoints, authentication attempts, contact submissions, and location updates use additional limits.
+- JSON and URL-encoded request bodies are limited to 10 MB.
+- Staff setup uses Firebase password reset links. Passwords are not stored in MySQL.
+- SMTP notifications are escaped where user content is embedded in HTML.
+- Location sharing requires browser permission and should be used over HTTPS outside localhost.
+- MySQL connection secrets and Firebase Admin credentials must remain server-side.
+
+## 13. Testing and verification
+
+The root project has no automated test suite configured. Useful baseline checks are:
+
+```powershell
+node --check server.js
+npm run build
+```
+
+These check server syntax and compile the client; they do not prove that Firebase, SMTP, Vercel, or a live MySQL deployment is configured correctly. Database integration must be tested against a disposable or designated MySQL database with valid credentials.
+
+## 14. Known implementation boundaries
+
+- PostgreSQL data is not automatically transferred to MySQL. Plan and validate a separate data export/import before replacing a live database.
+- The booking UI may let a customer select files, but the current order API/schema does not persist uploaded file contents.
+- There is no payment provider or payment transaction table.
+- Admin deletion of a rider/staff row does not itself revoke the linked Firebase Auth account or remove its `users` row; handle account deprovisioning separately.
+- Admin profile seeds are not Firebase account credentials and should be reconciled with real Firebase UIDs.
+- Demo-mode credentials and mock records are not suitable for real users or testing server authorization.
+- The standalone legacy pages in `public/` are not the source of truth for current React route behavior.
+
+## 15. Troubleshooting
+
+| Symptom | Checks |
+| --- | --- |
+| API returns database errors | Confirm `DATABASE_URL` uses `mysql://`, the database exists, the host allows connections, and the server logs show successful schema initialization. |
+| UI behaves as demo mode | Confirm `VITE_FIREBASE_API_KEY` is a real project key, then restart Vite or rebuild the frontend. |
+| Firebase login works but account has no portal role | Check Firebase Admin configuration and the matching UID/role row in MySQL `users`. |
+| Staff setup email is not sent | Confirm Gmail SMTP `SMTP_USER`/`SMTP_PASS`, Firebase Admin permissions, and `APP_URL` authorized domain. |
+| GPS is unavailable | Grant location permission, use a supported browser, and use HTTPS outside localhost. |
+| Vite page cannot reach API | Start `npm start` on port `3000`; verify Vite proxy configuration in `vite.config.js`. |
+| Old UI appears after a change | Rebuild with `npm run build` and restart Express; it serves `dist/` when the directory exists. |
+
+## 16. Related files
+
+- [Requirements specification](./SRS.md)
+- [MySQL schema](../database/schema.sql)
+- [Application routes](../src/App.jsx)
+- [Authentication context](../src/context/AuthContext.jsx)
+- [Frontend data/API helpers](../src/lib/dbHelper.js)
+- [Vite configuration](../vite.config.js)
+- [Express server](../server.js)
+- [Vercel API entry point](../api/index.js)

@@ -1,29 +1,74 @@
 {
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "database/schema.sql"
+    }
+  },
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "/api"
+    },
+    {
       "source": "/services",
-      "destination": "/services.html"
+      "destination": "/index.html"
     },
     {
       "source": "/dashboard",
-      "destination": "/dashboard.html"
+      "destination": "/index.html"
     },
     {
       "source": "/contact",
-      "destination": "/contact.html"
+      "destination": "/index.html"
     },
     {
       "source": "/privacy",
-      "destination": "/privacy.html"
+      "destination": "/index.html"
     },
     {
       "source": "/terms",
-      "destination": "/terms.html"
+      "destination": "/index.html"
     },
     {
-      "source": "/api/(.*)",
-      "destination": "/api"
+      "source": "/about",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/foundation",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/book-now",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/signup",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/employee",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/logout",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/testimonials",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

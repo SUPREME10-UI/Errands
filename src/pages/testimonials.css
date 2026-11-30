@@ -1,0 +1,320 @@
+.testimonials-page {
+  min-height: 100vh;
+  padding: 8.5rem 1rem 5rem;
+  background:
+    radial-gradient(ellipse at 12% 18%, rgba(0, 82, 255, 0.06), transparent 34rem),
+    var(--bg-main);
+}
+
+.testimonials-container {
+  width: min(100%, 1120px);
+  margin: 0 auto;
+}
+
+.testimonials-intro,
+.testimonials-form-intro {
+  max-width: 700px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.testimonials-eyebrow {
+  display: inline-block;
+  color: var(--secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.testimonials-intro h1,
+.testimonials-form-intro h2 {
+  margin: 0.65rem 0 0;
+  color: var(--text-main);
+  font-size: clamp(2rem, 4vw, 3rem);
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+
+.testimonials-intro p,
+.testimonials-form-intro p {
+  max-width: 620px;
+  margin: 0.8rem auto 0;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.testimonials-showcase {
+  margin: 2rem -1rem 0;
+}
+
+.testimonials-form-section {
+  margin: 4rem auto 0;
+  scroll-margin-top: 7rem;
+}
+
+.testimonials-form-intro h2 {
+  font-size: clamp(1.7rem, 3vw, 2.2rem);
+}
+
+.testimonials-form-card {
+  width: min(100%, 820px);
+  margin: 1.7rem auto 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-md);
+}
+
+.testimonials-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.1rem;
+}
+
+.testimonials-form-card .form-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.testimonials-form-card .form-label {
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.testimonials-form-card .form-input,
+.testimonials-form-card .form-textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.72rem 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-main);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.testimonials-form-card .form-input:focus,
+.testimonials-form-card .form-textarea:focus {
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 3px rgba(0, 82, 255, 0.11);
+}
+
+.testimonials-form-card .form-textarea {
+  min-height: 130px;
+  resize: vertical;
+}
+
+.testimonial-rating {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.testimonial-rating legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+
+.testimonial-rating-options {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.testimonial-star-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.testimonial-star-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.testimonial-star-option span {
+  color: #cbd5e1;
+  font-size: 1.8rem;
+  line-height: 1;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.testimonial-star-option:hover span,
+.testimonial-star-option span.is-filled {
+  color: #f4b740;
+}
+
+.testimonial-star-option:hover span {
+  transform: scale(1.08);
+}
+
+.testimonial-star-option input:focus-visible + span {
+  border-radius: 4px;
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+
+.testimonial-rating-caption {
+  margin-left: 0.65rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.testimonials-message-field {
+  grid-column: 1 / -1;
+}
+
+.testimonial-permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 1.15rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.testimonial-permission input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0.1rem 0 0;
+  accent-color: var(--secondary);
+}
+
+.testimonials-form-card .alert {
+  margin-top: 1rem;
+}
+
+.testimonials-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.testimonials-form-actions .btn {
+  min-width: 180px;
+  text-align: center;
+}
+
+.testimonial-success-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(7, 15, 30, 0.62);
+  backdrop-filter: blur(5px);
+}
+
+.testimonial-success-dialog {
+  width: min(100%, 410px);
+  padding: 2rem;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  animation: testimonial-dialog-enter 0.22s ease-out;
+}
+
+.testimonial-success-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin: 0 auto 0.85rem;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.12);
+  color: #0a9b70;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.testimonial-success-dialog h2 {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 1.4rem;
+}
+
+.testimonial-success-dialog p {
+  margin: 0.6rem 0 1.25rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.testimonial-success-dialog .btn {
+  width: 100%;
+}
+
+@keyframes testimonial-dialog-enter {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 620px) {
+  .testimonials-page {
+    padding: 7.5rem 1rem 3.5rem;
+  }
+
+  .testimonials-intro p,
+  .testimonials-form-intro p {
+    font-size: 0.88rem;
+  }
+
+  .testimonials-form-section {
+    margin-top: 3rem;
+  }
+
+  .testimonials-fields {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+
+  .testimonials-message-field {
+    grid-column: auto;
+  }
+
+  .testimonials-form-actions {
+    flex-direction: column;
+  }
+
+  .testimonials-form-actions .btn {
+    width: 100%;
+  }
+
+  .testimonial-success-dialog {
+    padding: 1.5rem 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .testimonial-star-option span {
+    transition: none;
+  }
+
+  .testimonial-success-dialog {
+    animation: none;
+  }
+}

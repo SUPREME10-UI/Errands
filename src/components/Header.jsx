@@ -1,21 +1,9 @@
-import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import ThemeToggle from './ThemeToggle';
 
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { currentUser, userData, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-      navigate('/login');
-    } catch (err) {
-      console.error("Logout failed:", err);
-    }
-  };
 
   return (
     <>
@@ -32,28 +20,13 @@ export default function Header() {
           <nav className="nav-menu">
             <NavLink to="/" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>Home</NavLink>
             <NavLink to="/services" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>Services</NavLink>
-            
-            <NavLink to="/book-now" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>Book Now</NavLink>
-            {currentUser && (
-              <NavLink
-                to={userData?.role === 'admin' ? "/admin" : userData?.role === 'employee' ? "/employee" : "/dashboard"}
-                className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
-              >
-                {userData?.role === 'admin' ? "Admin Panel" : userData?.role === 'employee' ? "Employee Portal" : "Dashboard"}
-              </NavLink>
-            )}
-
-            <NavLink to="/contact" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>Contact</NavLink>
+            <NavLink to="/about" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>About Us</NavLink>
+            <NavLink to="/contact" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>Contact Us</NavLink>
           </nav>
 
           <div className="nav-actions" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <ThemeToggle />
-
-            {currentUser ? (
-              <button onClick={handleLogout} className="btn btn-secondary btn-sm">Log Out</button>
-            ) : (
-              <Link to="/login" className="btn btn-primary btn-sm" style={{ padding: '0.6rem 1.2rem' }}>Log In</Link>
-            )}
+            <Link to="/dashboard?tab=book" className="btn btn-primary btn-sm" style={{ padding: '0.6rem 1.2rem' }}>Request a Service</Link>
 
             <div className={`hamburger ${mobileOpen ? 'active' : ''}`} onClick={() => setMobileOpen(!mobileOpen)}>
               <span></span>
@@ -68,30 +41,11 @@ export default function Header() {
       <div className={`mobile-nav ${mobileOpen ? 'active' : ''}`}>
         <NavLink to="/" className="nav-link" onClick={() => setMobileOpen(false)}>Home</NavLink>
         <NavLink to="/services" className="nav-link" onClick={() => setMobileOpen(false)}>Services</NavLink>
-        
-        {currentUser ? (
-          userData?.role === 'admin' ? (
-            <NavLink to="/admin" className="nav-link" onClick={() => setMobileOpen(false)}>Admin Panel</NavLink>
-          ) : userData?.role === 'employee' ? (
-            <NavLink to="/employee" className="nav-link" onClick={() => setMobileOpen(false)}>Employee Portal</NavLink>
-          ) : (
-            <NavLink to="/dashboard" className="nav-link" onClick={() => setMobileOpen(false)}>Dashboard</NavLink>
-          )
-        ) : (
-          <NavLink to="/login" className="nav-link" onClick={() => setMobileOpen(false)}>Log In</NavLink>
-        )}
-
-        <NavLink to="/contact" className="nav-link" onClick={() => setMobileOpen(false)}>Contact</NavLink>
-        
-        {currentUser && (
-          <button 
-            onClick={() => { handleLogout(); setMobileOpen(false); }} 
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%', marginTop: '1rem' }}
-          >
-            Log Out
-          </button>
-        )}
+        <NavLink to="/about" className="nav-link" onClick={() => setMobileOpen(false)}>About Us</NavLink>
+        <NavLink to="/contact" className="nav-link" onClick={() => setMobileOpen(false)}>Contact Us</NavLink>
+        <Link to="/dashboard?tab=book" className="btn btn-primary btn-sm" onClick={() => setMobileOpen(false)} style={{ width: '100%', marginTop: '1rem' }}>
+          Request a Service
+        </Link>
       </div>
     </>
   );

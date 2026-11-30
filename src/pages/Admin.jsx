@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   getServices, 
@@ -7,11 +7,11 @@ import {
   getContactMessages, 
   updateContactStatus, 
   deleteContactMessage, 
-  getMessages, 
-  sendMessage,
   getRiders,
   saveRider,
+  sendStaffPasswordSetupLink,
   deleteRider,
+  getStaffActivityLogs,
   getUsers,
   updateUserRole,
   getOrders,
@@ -19,10 +19,13 @@ import {
   deleteOrder
 } from '../lib/dbHelper';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-
-const isDemo =
-  !import.meta.env.VITE_FIREBASE_API_KEY ||
-  import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY');
+import DeliveryMap from '../components/DeliveryMap';
+import PortalLogo from '../components/PortalLogo';
+import MobileSidebarControls from '../components/MobileSidebarControls';
+import RiderAssignmentForm from '../components/RiderAssignmentForm';
+import { auth } from '../firebaseConfig';
+import { isDemoMode as isDemo } from '../lib/runtimeMode';
+import './admin.css';
 
 /* ── Lucide-style inline SVG icons ─────────────────── */
 const Icon = ({ name, size = 18 }) => {
@@ -78,6 +81,12 @@ const Icon = ({ name, size = 18 }) => {
         <polyline points="20 6 9 17 4 12" />
       </svg>
     ),
+    CheckCircle: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+        <polyline points="22 4 12 14.01 9 11.01" />
+      </svg>
+    ),
     Archive: (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="21 8 21 21 3 21 3 8" /><rect x="1" y="3" width="22" height="5" /><line x1="10" y1="12" x2="14" y2="12" />
@@ -98,9 +107,39 @@ const Icon = ({ name, size = 18 }) => {
         <rect x="2" y="7" width="20" height="14" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
       </svg>
     ),
+    Plane: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m17.8 19.2 1.2-7.2 3.2-3.2a2 2 0 0 0-2.8-2.8l-3.2 3.2-7.2 1.2L3 6l-2 2 4.2 5.2L4 17l3.8-1.2L13 20l2-2-2.8-6.8z" />
+      </svg>
+    ),
+    ShoppingCart: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
+      </svg>
+    ),
+    Home: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9M9 21v-7h6v7" />
+      </svg>
+    ),
+    FileText: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h8" />
+      </svg>
+    ),
+    Camera: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 4h-4L8 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-4z" /><circle cx="12" cy="13" r="3" />
+      </svg>
+    ),
     Search: (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+    ),
+    ArrowRight: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
       </svg>
     ),
     ExternalLink: (
@@ -108,6 +147,26 @@ const Icon = ({ name, size = 18 }) => {
         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
         <polyline points="15 3 21 3 21 9" />
         <line x1="10" y1="14" x2="21" y2="3" />
+      </svg>
+    ),
+    LogOut: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" y1="12" x2="9" y2="12" />
+      </svg>
+    ),
+    MapPin: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+        <circle cx="12" cy="10" r="3" />
+      </svg>
+    ),
+    Target: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="12" cy="12" r="1" />
       </svg>
     )
   };
@@ -148,6 +207,7 @@ function OrdersTab({ triggerToast }) {
   const [orders, setOrders] = useState([]);
   const [riders, setRiders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -156,10 +216,6 @@ function OrdersTab({ triggerToast }) {
   const [modalRider, setModalRider] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOrder, setConfirmDeleteOrder] = useState(null);
-
-  // Chat state
-  const [messages, setMessages] = useState([]);
-  const [newMessage, setNewMessage] = useState('');
 
   // Rider vehicle detail fields for the modal
   const [modalRiderPhone, setModalRiderPhone] = useState('');
@@ -173,8 +229,10 @@ function OrdersTab({ triggerToast }) {
       setOrders(list);
       const ridersList = await getRiders();
       setRiders(ridersList);
+      setLoadError('');
     } catch (err) {
       console.error('Error fetching orders:', err);
+      setLoadError('Orders and courier data could not be loaded. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -186,7 +244,7 @@ function OrdersTab({ triggerToast }) {
     return () => clearInterval(iv);
   }, [fetchOrders]);
 
-  const openModal = async order => {
+  const openModal = order => {
     setSelectedOrder(order);
     setModalStatus(order.status || 'Pending Assignment');
     setModalRider(order.riderName || '');
@@ -195,8 +253,6 @@ function OrdersTab({ triggerToast }) {
     setModalRiderPlate(order.riderPlate || '');
     setModalRiderColor(order.riderColor || '');
     setModalOpen(true);
-    const msgs = await getMessages(order.id);
-    setMessages(msgs);
   };
 
   const handleSelectCourierPreset = (courierName) => {
@@ -208,14 +264,6 @@ function OrdersTab({ triggerToast }) {
       setModalRiderPlate(found.plate || '');
       setModalRiderColor(found.color || '');
     }
-  };
-
-  const handleSendMessage = async () => {
-    if (!newMessage.trim() || !selectedOrder) return;
-    await sendMessage(selectedOrder.id, newMessage, 'Administrator', 'admin');
-    setNewMessage('');
-    const msgs = await getMessages(selectedOrder.id);
-    setMessages(msgs);
   };
 
   const saveOrder = async () => {
@@ -286,6 +334,12 @@ function OrdersTab({ triggerToast }) {
 
   return (
     <>
+      {loadError && (
+        <div className="admin-load-error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={fetchOrders}>Retry</button>
+        </div>
+      )}
       {/* Stats */}
       <div className="admin-stats-row">
         <div className="admin-stat-card">
@@ -390,8 +444,8 @@ function OrdersTab({ triggerToast }) {
                     </td>
                     <td>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-main)', maxWidth: '240px' }}>
-                        <div>📍 {order.pickupLocation}</div>
-                        <div style={{ marginTop: '0.2rem' }}>🎯 {order.dropoffLocation}</div>
+                        <div><Icon name="MapPin" size={13} /> {order.pickupLocation}</div>
+                        <div style={{ marginTop: '0.2rem' }}><Icon name="Target" size={13} /> {order.dropoffLocation}</div>
                       </div>
                     </td>
                     <td>
@@ -409,11 +463,13 @@ function OrdersTab({ triggerToast }) {
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        {order.status === 'Out for Delivery' && (
+                          <button className="btn btn-primary btn-sm" onClick={() => openModal(order)}>
+                            <Icon name="MapPin" size={13} /> Track live
+                          </button>
+                        )}
                         <button className="btn btn-secondary btn-sm" onClick={() => openModal(order)}>
                           <Icon name="Edit" size={13} /> Manage
-                        </button>
-                        <button className="btn btn-danger btn-sm" title="Delete Order" onClick={() => setConfirmDeleteOrder(order.id)}>
-                          <Icon name="Trash" size={13} />
                         </button>
                       </div>
                     </td>
@@ -427,7 +483,7 @@ function OrdersTab({ triggerToast }) {
 
       {/* Edit Order Modal */}
       <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={() => setModalOpen(false)}>
-        <div className="admin-modal" style={{ maxWidth: 880, padding: 0, overflow: 'hidden', display: 'flex', minHeight: 480 }} onClick={e => e.stopPropagation()}>
+        <div className="admin-modal admin-order-modal" style={{ maxWidth: 1000, padding: 0, overflow: 'hidden', display: 'flex', minHeight: 520 }} onClick={e => e.stopPropagation()}>
 
           <div style={{ flex: 1, padding: '2rem 2.5rem', borderRight: '1px solid var(--border-color)', overflowY: 'auto' }}>
             <button className="admin-modal-close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
@@ -441,11 +497,11 @@ function OrdersTab({ triggerToast }) {
                   <SelectValue placeholder="Select Status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Pending Assignment">Pending Assignment</SelectItem>
-                  <SelectItem value="Order Ready">Order Ready</SelectItem>
-                  <SelectItem value="Out for Delivery">Out for Delivery</SelectItem>
-                  <SelectItem value="Completed">Completed</SelectItem>
-                  <SelectItem value="Rejected">Rejected</SelectItem>
+                  <SelectItem value="Pending Assignment"><span className="admin-select-option"><i className="admin-select-dot pending" />Pending Assignment</span></SelectItem>
+                  <SelectItem value="Order Ready"><span className="admin-select-option"><i className="admin-select-dot ready" />Order Ready</span></SelectItem>
+                  <SelectItem value="Out for Delivery"><span className="admin-select-option"><i className="admin-select-dot transit" />Out for Delivery</span></SelectItem>
+                  <SelectItem value="Completed"><span className="admin-select-option"><i className="admin-select-dot completed" />Completed</span></SelectItem>
+                  <SelectItem value="Rejected"><span className="admin-select-option"><i className="admin-select-dot rejected" />Rejected</span></SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -464,7 +520,7 @@ function OrdersTab({ triggerToast }) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="manual">-- Select Employee --</SelectItem>
-                    {riders.map(r => (
+                    {riders.filter(r => r.staffType !== 'employee' && r.status === 'active').map(r => (
                       <SelectItem key={r.id} value={r.name}>
                         {r.name} &mdash; {r.vehicleType} ({r.plate || 'No plate'})
                       </SelectItem>
@@ -522,24 +578,8 @@ function OrdersTab({ triggerToast }) {
             </div>
           </div>
 
-          {/* Chat Side */}
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg-main)' }}>
-            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border-color)', fontWeight: 600, fontSize: '0.95rem' }}>
-              Customer Chat
-            </div>
-            <div style={{ flex: 1, padding: '1rem 1.5rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '420px' }}>
-              {messages.length === 0 ? <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', textAlign: 'center', marginTop: '2rem' }}>No messages yet. Send a note to the client.</p> : null}
-              {messages.map(m => (
-                <div key={m.id} style={{ alignSelf: m.senderType === 'admin' ? 'flex-end' : 'flex-start', background: m.senderType === 'admin' ? 'var(--primary)' : 'var(--bg-card)', color: m.senderType === 'admin' ? '#fff' : 'var(--text-main)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', maxWidth: '85%', border: m.senderType === 'admin' ? 'none' : '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '0.7rem', opacity: 0.8, marginBottom: '0.2rem' }}>{m.senderName} ({m.senderType})</div>
-                  {m.text}
-                </div>
-              ))}
-            </div>
-            <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '0.5rem', background: 'var(--bg-card)' }}>
-              <input className="form-input" placeholder="Type a message..." value={newMessage} onChange={e => setNewMessage(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendMessage()} />
-              <button className="btn btn-primary" onClick={handleSendMessage}><Icon name="Check" size={16} /></button>
-            </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', padding: '1rem', background: 'var(--bg-main)' }}>
+            {selectedOrder && <DeliveryMap order={selectedOrder} />}
           </div>
 
         </div>
@@ -555,6 +595,77 @@ function OrdersTab({ triggerToast }) {
   );
 }
 
+function TrackingTab() {
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const refreshOrders = useCallback(async () => {
+    try {
+      const allOrders = await getOrders();
+      setOrders(allOrders.filter(order => order.status !== 'Completed' && order.status !== 'Rejected'));
+      setError('');
+    } catch (loadError) {
+      console.error('Unable to load active delivery routes:', loadError);
+      setError('Active delivery routes could not be loaded. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshOrders();
+    const intervalId = setInterval(refreshOrders, 8000);
+    return () => clearInterval(intervalId);
+  }, [refreshOrders]);
+
+  return (
+    <div className="admin-tracking">
+      <div className="admin-card admin-tracking-toolbar">
+        <div>
+          <h2>Active deliveries</h2>
+          <p>Pickup and delivery points appear as soon as a request is received.</p>
+        </div>
+        <button className="btn btn-secondary btn-sm" onClick={refreshOrders} disabled={loading}>
+          <Icon name="Refresh" size={14} /> Refresh
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="admin-empty"><p>Loading active deliveries…</p></div>
+      ) : error ? (
+        <div className="admin-empty">
+          <p role="alert">{error}</p>
+          <button className="btn btn-secondary btn-sm" onClick={refreshOrders}>Try again</button>
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="admin-empty">
+          <div className="admin-empty-icon"><Icon name="MapPin" size={24} /></div>
+          <h3>No active deliveries</h3>
+          <p>New delivery requests will appear here with their pickup and delivery points.</p>
+        </div>
+      ) : (
+        <div className="admin-tracking-list">
+          {orders.map(order => (
+            <article key={order.id} className="admin-card admin-tracking-card">
+              <div className="admin-tracking-order">
+                <div>
+                  <span className="admin-tracking-order-id">#{order.id}</span>
+                  <strong>{order.clientName || 'Client'}</strong>
+                </div>
+                <span className={`admin-tracking-status ${order.status === 'Out for Delivery' ? 'is-live' : ''}`}>
+                  {order.status || 'Pending Assignment'}
+                </span>
+              </div>
+              <DeliveryMap order={order} />
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ═══════════════════════════════════════════════════
    SERVICES & PRICING TAB (Total Control for Admin)
 ═══════════════════════════════════════════════════ */
@@ -562,6 +673,100 @@ const ICON_OPTIONS = ['Briefcase', 'Truck', 'Plane', 'ShoppingCart', 'Home', 'Fi
 const BADGE_OPTIONS = ['Corporate', 'Logistics', 'Support', 'Personal', 'Property', 'Compliance', 'Inspections', 'Premium'];
 
 const emptyService = { title: '', badge: 'Corporate', desc: '', iconName: 'Briefcase', basePrice: 50, bullets: ['', '', ''] };
+
+function DispatchTab({ triggerToast }) {
+  const [orders, setOrders] = useState([]);
+  const [riders, setRiders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadDispatchData = useCallback(async () => {
+    try {
+      const [orderList, riderList] = await Promise.all([getOrders(), getRiders()]);
+      setOrders(orderList);
+      setRiders(riderList);
+      setError('');
+    } catch (loadError) {
+      console.error('Unable to load dispatch data:', loadError);
+      setError('Orders and rider availability could not be loaded. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDispatchData();
+    const intervalId = window.setInterval(loadDispatchData, 8000);
+    return () => window.clearInterval(intervalId);
+  }, [loadDispatchData]);
+
+  const assignRider = async (order, rider) => {
+    setSaving(true);
+    try {
+      await updateOrder(order.id, {
+        status: 'Assigned',
+        riderName: rider.name,
+        riderPhone: rider.phone || null,
+        riderVehicleType: rider.vehicleType || null,
+        riderPlate: rider.plate || null,
+        riderColor: rider.color || null,
+      });
+      triggerToast(`${rider.name} assigned to order #${String(order.id).replace(/^order-/i, '')}.`, 'success');
+      await loadDispatchData();
+    } catch (saveError) {
+      console.error('Unable to assign rider from admin dispatch:', saveError);
+      triggerToast('Rider could not be assigned. Please try again.', 'danger');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const dispatchQueue = orders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status));
+
+  return (
+    <div className="admin-dispatch">
+      {error && <div className="admin-load-error" role="alert">{error}<button className="btn btn-secondary btn-sm" onClick={loadDispatchData}>Retry</button></div>}
+      <RiderAssignmentForm
+        orders={orders}
+        riders={riders}
+        onAssign={assignRider}
+        saving={saving}
+      />
+      <div className="admin-card">
+        <div className="admin-card-header">
+          <div>
+            <h2>Dispatch queue</h2>
+            <p style={{ margin: '0.2rem 0 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              Select a pending delivery above and assign an active rider before dispatch.
+            </p>
+          </div>
+          <span className="badge badge-progress">{dispatchQueue.length} awaiting dispatch</span>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead><tr><th>Order</th><th>Client</th><th>Delivery</th><th>Status</th><th>Rider</th></tr></thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Loading dispatch queue…</td></tr>
+              ) : dispatchQueue.length === 0 ? (
+                <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>No deliveries are waiting for dispatch.</td></tr>
+              ) : dispatchQueue.map(order => (
+                <tr key={order.id}>
+                  <td><code>{String(order.id).replace(/^order-/i, '')}</code></td>
+                  <td>{order.clientName || 'Client'}</td>
+                  <td>{order.pickupLocation || 'Pickup'} → {order.dropoffLocation || 'Drop-off'}</td>
+                  <td>{order.status || 'Pending Assignment'}</td>
+                  <td>{order.riderName || 'Not assigned'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ServicesTab({ triggerToast }) {
   const [services, setServices] = useState([]);
@@ -578,6 +783,7 @@ function ServicesTab({ triggerToast }) {
       setServices(list);
     } catch (err) {
       console.error(err);
+      triggerToast('Unable to load services. Please refresh and try again.', 'danger');
     } finally {
       setLoading(false);
     }
@@ -718,7 +924,11 @@ function ServicesTab({ triggerToast }) {
                   <SelectValue placeholder="Select Badge" />
                 </SelectTrigger>
                 <SelectContent>
-                  {BADGE_OPTIONS.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+                  {BADGE_OPTIONS.map(b => (
+                    <SelectItem key={b} value={b}>
+                      <span className="admin-select-option"><i className="admin-category-mark" />{b}</span>
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -732,7 +942,11 @@ function ServicesTab({ triggerToast }) {
                   <SelectValue placeholder="Select Icon" />
                 </SelectTrigger>
                 <SelectContent>
-                  {ICON_OPTIONS.map(i => <SelectItem key={i} value={i}>{i}</SelectItem>)}
+                  {ICON_OPTIONS.map(i => (
+                    <SelectItem key={i} value={i}>
+                      <span className="admin-select-option"><span className="admin-icon-preview"><Icon name={i} size={15} /></span>{i}</span>
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -790,13 +1004,18 @@ function ServicesTab({ triggerToast }) {
 function EmployeesTab({ triggerToast }) {
   const [riders, setRiders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRider, setEditingRider] = useState(null);
-  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [confirmDeleteStaff, setConfirmDeleteStaff] = useState(null);
+  const [savingStaff, setSavingStaff] = useState(false);
+  const [sendingPasswordSetup, setSendingPasswordSetup] = useState(false);
   const [form, setForm] = useState({
     name: '',
     email: '',
     phone: '',
+    ghanaCardNumber: '',
+    staffType: 'rider',
     vehicleType: 'Motorcycle',
     plate: '',
     color: '',
@@ -809,6 +1028,7 @@ function EmployeesTab({ triggerToast }) {
       setRiders(data);
     } catch (err) {
       console.error(err);
+      triggerToast('Unable to load the courier roster.', 'danger');
     } finally {
       setLoading(false);
     }
@@ -818,7 +1038,7 @@ function EmployeesTab({ triggerToast }) {
 
   const openAddModal = () => {
     setEditingRider(null);
-    setForm({ name: '', email: '', phone: '', vehicleType: 'Motorcycle', plate: '', color: '', status: 'active' });
+    setForm({ name: '', email: '', phone: '', ghanaCardNumber: '', staffType: 'rider', vehicleType: 'Motorcycle', plate: '', color: '', status: 'active' });
     setModalOpen(true);
   };
 
@@ -828,6 +1048,8 @@ function EmployeesTab({ triggerToast }) {
       name: r.name || '',
       email: r.email || '',
       phone: r.phone || '',
+      ghanaCardNumber: r.ghanaCardNumber || '',
+      staffType: r.staffType || 'rider',
       vehicleType: r.vehicleType || 'Motorcycle',
       plate: r.plate || '',
       color: r.color || '',
@@ -837,28 +1059,68 @@ function EmployeesTab({ triggerToast }) {
   };
 
   const handleSave = async () => {
-    if (!form.name.trim() || !form.phone.trim()) {
-      triggerToast('Employee Name and Phone number are required.', 'danger');
+    if (!form.name.trim() || !form.email.trim() || !form.phone.trim()) {
+      triggerToast(`${form.staffType === 'employee' ? 'Front desk employee' : 'Rider'} name, email and phone are required.`, 'danger');
       return;
     }
+    const ghanaCardNumber = form.ghanaCardNumber.trim().toUpperCase();
+    if (!/^GHA-\d{9}-\d$/.test(ghanaCardNumber)) {
+      triggerToast('Enter a valid Ghana Card number in the format GHA-XXXXXXXXX-X.', 'danger');
+      return;
+    }
+    setSavingStaff(true);
     try {
-      await saveRider({ ...form, id: editingRider?.id });
-      triggerToast(editingRider ? 'Employee updated!' : 'New courier added to roster!', 'success');
+      const savedStaff = await saveRider({ ...form, ghanaCardNumber, id: editingRider?.id });
+      if (editingRider) {
+        triggerToast('Staff member updated!', 'success');
+      } else if (isDemo) {
+        triggerToast('Staff profile added in demo mode. No login account or setup email was created.', 'info');
+      } else if (savedStaff.loginInvitationSent) {
+        triggerToast(`Staff profile added. Password setup link sent to ${form.email.trim()}.`, 'success');
+      } else {
+        triggerToast('Staff profile saved, but no password setup email was sent.', 'danger');
+      }
       setModalOpen(false);
-      loadRiders();
-    } catch {
-      triggerToast('Failed to save employee.', 'danger');
+      await loadRiders();
+    } catch (error) {
+      console.error('Unable to save staff profile:', error);
+      triggerToast(error.message || `Failed to save ${form.staffType === 'employee' ? 'front desk employee' : 'rider'}.`, 'danger');
+    } finally {
+      setSavingStaff(false);
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleSendPasswordSetupLink = async () => {
+    if (!editingRider || isDemo) return;
+    setSendingPasswordSetup(true);
     try {
-      await deleteRider(id);
-      triggerToast('Employee removed.', 'info');
-      setConfirmDelete(null);
-      loadRiders();
-    } catch {
-      triggerToast('Failed to remove employee.', 'danger');
+      const result = await sendStaffPasswordSetupLink(editingRider.id);
+      if (result.loginInvitationSent) {
+        triggerToast(`Password setup link sent to ${editingRider.email}.`, 'success');
+      } else {
+        triggerToast('No password setup email was sent.', 'danger');
+      }
+    } catch (error) {
+      console.error('Unable to send staff password setup link:', error);
+      triggerToast(error.message || 'Failed to send the password setup link.', 'danger');
+    } finally {
+      setSendingPasswordSetup(false);
+    }
+  };
+
+  const handleDeleteStaff = async () => {
+    if (!confirmDeleteStaff) return;
+    try {
+      await deleteRider(confirmDeleteStaff.id);
+      setConfirmDeleteStaff(null);
+      setModalOpen(false);
+      setEditingRider(null);
+      triggerToast('Staff profile deleted from the roster.', 'info');
+      await loadRiders();
+    } catch (error) {
+      console.error('Unable to delete staff profile:', error);
+      triggerToast('Failed to delete the staff profile.', 'danger');
+      setConfirmDeleteStaff(null);
     }
   };
 
@@ -873,19 +1135,60 @@ function EmployeesTab({ triggerToast }) {
     }
   };
 
+  const activeRiders = riders.filter(r => r.status === 'active').length;
+  const inactiveRiders = riders.length - activeRiders;
+  const filteredRiders = riders.filter(r => {
+    const term = search.trim().toLowerCase();
+    return !term || [r.name, r.email, r.phone, r.plate, r.vehicleType]
+      .some(value => (value || '').toLowerCase().includes(term));
+  });
+
   return (
     <>
+      <div className="admin-stats-row employee-roster-stats">
+        <div className="admin-stat-card">
+          <span className="stat-label">Team members</span>
+          <span className="stat-value">{riders.length}</span>
+          <span className="stat-sub">Registered on the roster</span>
+        </div>
+        <div className="admin-stat-card success">
+          <span className="stat-label">Active</span>
+          <span className="stat-value">{activeRiders}</span>
+          <span className="stat-sub">Available for dispatch</span>
+        </div>
+        <div className="admin-stat-card">
+          <span className="stat-label">Inactive</span>
+          <span className="stat-value">{inactiveRiders}</span>
+          <span className="stat-sub">Not currently dispatchable</span>
+        </div>
+      </div>
+
       <div className="admin-card">
         <div className="admin-card-header">
           <div>
-            <h2>Courier & Employee Roster</h2>
+            <h2>Front Desk & Rider Roster</h2>
             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Manage couriers, vehicle assignments, duty status, and contact information.
+              Add front desk employees and riders, with separate login roles and dispatch details.
             </p>
           </div>
-          <button className="btn btn-primary" onClick={openAddModal}>
-            <Icon name="Plus" size={15} /> Add Employee
-          </button>
+          <div className="admin-filter-row">
+            <div className="admin-search-wrapper">
+              <span className="admin-search-icon"><Icon name="Search" size={15} /></span>
+              <input
+                className="admin-search"
+                placeholder="Search team members…"
+                aria-label="Search team members"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </div>
+            <button className="btn btn-secondary btn-sm" onClick={loadRiders} disabled={loading} aria-label="Refresh roster">
+              <Icon name="Refresh" size={14} /> Refresh
+            </button>
+            <button className="btn btn-primary" onClick={openAddModal}>
+              <Icon name="Plus" size={15} /> Add Employee
+            </button>
+          </div>
         </div>
 
         <div className="admin-table-wrap">
@@ -893,6 +1196,7 @@ function EmployeesTab({ triggerToast }) {
             <thead>
               <tr>
                 <th>Name & Email</th>
+                <th>Staff Type</th>
                 <th>Phone</th>
                 <th>Vehicle Type</th>
                 <th>Plate Number</th>
@@ -903,35 +1207,44 @@ function EmployeesTab({ triggerToast }) {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="7" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>Loading employees…</td></tr>
+                <tr><td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>Loading staff…</td></tr>
               ) : riders.length === 0 ? (
                 <tr>
-                  <td colSpan="7">
+                  <td colSpan="8">
                     <div className="admin-empty">
                       <div className="admin-empty-icon"><Icon name="Truck" size={24} /></div>
-                      <h3>No couriers on roster</h3>
-                      <p>Add your first delivery employee to start dispatching.</p>
+                      <h3>No staff on roster</h3>
+                      <p>Add a front desk employee or rider to start operations.</p>
                       <button className="btn btn-primary btn-sm" onClick={openAddModal} style={{ marginTop: '0.5rem' }}>
                         Add Employee
                       </button>
                     </div>
                   </td>
                 </tr>
+              ) : filteredRiders.length === 0 ? (
+                <tr><td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>No team members match this search.</td></tr>
               ) : (
-                riders.map(r => (
+                filteredRiders.map(r => (
                   <tr key={r.id}>
                     <td>
                       <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{r.name}</div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{r.email || 'employee@errands.com'}</div>
                     </td>
+                      <td>
+                        <span className={`badge ${r.staffType === 'employee' ? 'badge-assigned' : 'badge-progress'}`}>
+                          {r.staffType === 'employee' ? 'Front Desk' : 'Rider'}
+                        </span>
+                      </td>
                     <td>{r.phone}</td>
                     <td>
-                      <span className="badge badge-progress">{r.vehicleType || 'Motorcycle'}</span>
+                      <span className="badge badge-progress">
+                        {r.staffType === 'employee' ? '—' : r.vehicleType || 'Motorcycle'}
+                      </span>
                     </td>
                     <td>
-                      <code>{r.plate || 'N/A'}</code>
+                      <code>{r.staffType === 'employee' ? '—' : r.plate || 'N/A'}</code>
                     </td>
-                    <td>{r.color || 'Standard'}</td>
+                    <td>{r.staffType === 'employee' ? '—' : r.color || 'Standard'}</td>
                     <td>
                       <button
                         type="button"
@@ -948,9 +1261,6 @@ function EmployeesTab({ triggerToast }) {
                         <button className="btn btn-secondary btn-sm" onClick={() => openEditModal(r)}>
                           <Icon name="Edit" size={13} /> Edit
                         </button>
-                        <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(r.id)}>
-                          <Icon name="Trash" size={13} />
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -963,80 +1273,202 @@ function EmployeesTab({ triggerToast }) {
 
       {/* Add / Edit Employee Modal */}
       <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={() => setModalOpen(false)}>
-        <div className="admin-modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
+        <div className="admin-modal staff-form-modal" style={{ maxWidth: 560 }} onClick={e => e.stopPropagation()}>
           <button className="admin-modal-close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
-          <h2>{editingRider ? 'Edit Employee Details' : 'Add New Employee'}</h2>
-          <p className="modal-subtitle">Register couriers for delivery dispatches.</p>
+          <h2>
+            {editingRider
+              ? `Edit ${form.staffType === 'employee' ? 'Front Desk Employee' : 'Rider'} Profile`
+              : `Add ${form.staffType === 'employee' ? 'Front Desk Employee' : 'Rider'}`}
+          </h2>
+          <p className="modal-subtitle">
+            {editingRider
+              ? `Update this ${form.staffType === 'employee' ? 'front desk employee' : 'rider'} profile.`
+              : isDemo
+                ? 'Demo mode saves the staff profile only; no login or email invitation is created.'
+              : form.staffType === 'employee'
+                ? 'Enter contact details; a password setup link will be sent to the work email.'
+                : 'Enter contact details and vehicle information; a password setup link will be sent to the email.'}
+          </p>
 
-          <div className="form-group">
-            <label className="form-label">Full Name *</label>
-            <input className="form-input" placeholder="e.g. Kofi Mensah" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">Phone *</label>
-              <input className="form-input" placeholder="+233 24 000 0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Email</label>
-              <input className="form-input" placeholder="courier@errands.com" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">Vehicle Type</label>
-              <Select value={form.vehicleType} onValueChange={v => setForm(f => ({ ...f, vehicleType: v }))}>
-                <SelectTrigger className="form-select">
-                  <SelectValue placeholder="Select Vehicle" />
+          <div className="form-row staff-form-select-row">
+            <div className="form-group staff-type-field">
+              <label className="form-label" htmlFor="staff-type">Staff Type *</label>
+              <Select
+                value={form.staffType}
+                disabled={Boolean(editingRider)}
+                onValueChange={staffType => setForm(current => ({
+                  ...current,
+                  staffType,
+                  vehicleType: staffType === 'rider' ? current.vehicleType || 'Motorcycle' : '',
+                  plate: staffType === 'rider' ? current.plate : '',
+                  color: staffType === 'rider' ? current.color : '',
+                }))}
+              >
+                <SelectTrigger id="staff-type" className="form-select">
+                  <SelectValue placeholder="Select staff type">
+                    {form.staffType === 'employee' ? 'Front Desk' : 'Rider'}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Motorcycle">Motorcycle</SelectItem>
-                  <SelectItem value="Car">Car</SelectItem>
-                  <SelectItem value="Van">Van</SelectItem>
-                  <SelectItem value="Tricycle">Tricycle</SelectItem>
-                  <SelectItem value="Bicycle">Bicycle</SelectItem>
+                  <SelectItem value="employee">Front Desk Employee</SelectItem>
+                  <SelectItem value="rider">Rider</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            <div className="form-group">
-              <label className="form-label">Plate / Registration</label>
-              <input className="form-input" placeholder="GW-4521-23" value={form.plate} onChange={e => setForm(f => ({ ...f, plate: e.target.value }))} />
-            </div>
-          </div>
 
-          <div className="form-row">
             <div className="form-group">
-              <label className="form-label">Vehicle Color</label>
-              <input className="form-input" placeholder="e.g. Black" value={form.color} onChange={e => setForm(f => ({ ...f, color: e.target.value }))} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Status</label>
-              <Select value={form.status} onValueChange={v => setForm(f => ({ ...f, status: v }))}>
-                <SelectTrigger className="form-select">
+              <label className="form-label" htmlFor="staff-status">Account Status</label>
+              <Select value={form.status} onValueChange={status => setForm(f => ({ ...f, status }))}>
+                <SelectTrigger id="staff-status" className="form-select">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="active">Active (On Call)</SelectItem>
+                  <SelectItem value="active">{form.staffType === 'employee' ? 'Active' : 'Active (On Call)'}</SelectItem>
                   <SelectItem value="inactive">Inactive</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
 
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: '0.75rem' }} onClick={handleSave}>
-            {editingRider ? 'Save Employee' : 'Add Employee'}
-          </button>
+          <div className="form-group">
+            <label className="form-label">Full Name *</label>
+            <input
+              className="form-input"
+              placeholder={form.staffType === 'employee' ? 'e.g. Ama Osei' : 'e.g. Kofi Mensah'}
+              value={form.name}
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+            />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">{form.staffType === 'employee' ? 'Work phone *' : 'Phone *'}</label>
+              <input className="form-input" placeholder="+233 24 000 0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">{form.staffType === 'employee' ? 'Work email *' : 'Email *'}</label>
+              <input
+                className="form-input"
+                type="email"
+                placeholder={form.staffType === 'employee' ? 'employee@errands.com' : 'rider@errands.com'}
+                value={form.email}
+                disabled={Boolean(editingRider)}
+                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+              />
+              {editingRider && (
+                <small className="staff-sensitive-field-hint">
+                  Login email and staff type are fixed after account creation.
+                </small>
+              )}
+            </div>
+          </div>
+
+          {editingRider && (
+            <section className="staff-type-details staff-password-details" aria-labelledby="staff-password-heading">
+              <div className="staff-type-details-heading">
+                <h3 id="staff-password-heading">Password</h3>
+                <p>
+                  Passwords can’t be viewed here. Send a secure setup link so this staff member can choose a new one.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleSendPasswordSetupLink}
+                disabled={isDemo || sendingPasswordSetup || savingStaff}
+              >
+                {isDemo
+                  ? 'Unavailable in demo mode'
+                  : sendingPasswordSetup ? 'Sending link…' : 'Send password setup link'}
+              </button>
+            </section>
+          )}
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="staff-ghana-card">Ghana Card Number *</label>
+            <input
+              className="form-input"
+              type="text"
+              id="staff-ghana-card"
+              name="ghanaCardNumber"
+              placeholder="GHA-123456789-0"
+              value={form.ghanaCardNumber}
+              onChange={e => setForm(f => ({ ...f, ghanaCardNumber: e.target.value.toUpperCase() }))}
+              maxLength={15}
+              pattern="GHA-[0-9]{9}-[0-9]"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              required
+              aria-describedby="staff-ghana-card-hint"
+            />
+            <small id="staff-ghana-card-hint" className="staff-sensitive-field-hint">
+              Required for all staff. Visible only to admins.
+            </small>
+          </div>
+
+          {form.staffType === 'rider' && (
+            <section className="staff-type-details" aria-labelledby="rider-vehicle-details">
+              <div className="staff-type-details-heading">
+                <h3 id="rider-vehicle-details">Rider dispatch details</h3>
+                <p>Vehicle details appear on assigned deliveries for clients and operations staff.</p>
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">Vehicle Type</label>
+                  <Select value={form.vehicleType} onValueChange={vehicleType => setForm(f => ({ ...f, vehicleType }))}>
+                    <SelectTrigger className="form-select">
+                      <SelectValue placeholder="Select Vehicle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Motorcycle">Motorcycle</SelectItem>
+                      <SelectItem value="Car">Car</SelectItem>
+                      <SelectItem value="Van">Van</SelectItem>
+                      <SelectItem value="Tricycle">Tricycle</SelectItem>
+                      <SelectItem value="Bicycle">Bicycle</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Plate / Registration</label>
+                  <input className="form-input" placeholder="GW-4521-23" value={form.plate} onChange={e => setForm(f => ({ ...f, plate: e.target.value }))} />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Vehicle Color</label>
+                <input className="form-input" placeholder="e.g. Black" value={form.color} onChange={e => setForm(f => ({ ...f, color: e.target.value }))} />
+              </div>
+            </section>
+          )}
+
+          <div className="staff-form-actions">
+            {editingRider && (
+              <button
+                type="button"
+                className="btn btn-danger staff-form-delete"
+                onClick={() => setConfirmDeleteStaff(editingRider)}
+              >
+                <Icon name="Trash" size={14} /> Delete
+              </button>
+            )}
+            <button type="button" className="btn btn-primary staff-form-submit" onClick={handleSave} disabled={savingStaff}>
+              {savingStaff
+                ? isDemo || editingRider ? 'Saving…' : 'Creating login…'
+                : editingRider
+                  ? `Update ${form.staffType === 'employee' ? 'Front Desk Employee' : 'Rider'}`
+                  : form.staffType === 'employee' ? 'Add Front Desk Employee' : 'Add Rider'}
+            </button>
+          </div>
         </div>
       </div>
 
       <ConfirmDialog
-        open={!!confirmDelete}
-        message="This employee will be removed from the courier roster."
-        onConfirm={() => handleDelete(confirmDelete)}
-        onCancel={() => setConfirmDelete(null)}
+        open={!!confirmDeleteStaff}
+        message="This staff profile will be permanently removed from the roster. The login account will not be deleted."
+        onConfirm={handleDeleteStaff}
+        onCancel={() => setConfirmDeleteStaff(null)}
       />
+
     </>
   );
 }
@@ -1055,6 +1487,7 @@ function UsersTab({ triggerToast }) {
       setUsers(data);
     } catch (err) {
       console.error(err);
+      triggerToast('Unable to load the user directory.', 'danger');
     } finally {
       setLoading(false);
     }
@@ -1084,7 +1517,7 @@ function UsersTab({ triggerToast }) {
         <div>
           <h2>Clients & System Users</h2>
           <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            View registered clients and manage roles (Client, Employee, Admin).
+            View registered clients and manage roles (Client, Front Desk, Rider, Admin).
           </p>
         </div>
         <div className="admin-search-wrapper">
@@ -1118,7 +1551,7 @@ function UsersTab({ triggerToast }) {
                   <td>{u.phone || 'N/A'}</td>
                   <td>
                     <span className={`badge ${u.role === 'admin' ? 'badge-urgent' : u.role === 'employee' ? 'badge-assigned' : 'badge-completed'}`}>
-                      {u.role === 'admin' ? '👑 Admin' : u.role === 'employee' ? '🚴 Employee' : '👤 Client'}
+                      {u.role === 'admin' ? 'Admin' : u.role === 'employee' ? 'Front Desk' : u.role === 'rider' ? 'Rider' : 'Client'}
                     </span>
                   </td>
                   <td>
@@ -1129,6 +1562,7 @@ function UsersTab({ triggerToast }) {
                       <SelectContent>
                         <SelectItem value="user">Client</SelectItem>
                         <SelectItem value="employee">Employee</SelectItem>
+                        <SelectItem value="rider">Rider</SelectItem>
                         <SelectItem value="admin">Admin</SelectItem>
                       </SelectContent>
                     </Select>
@@ -1209,9 +1643,14 @@ function ContactTab({ triggerToast, setBadgeCount }) {
   const statusBadge = status => {
     if (!status || status === 'unread') return <span className="badge badge-unread">Unread</span>;
     if (status === 'read') return <span className="badge badge-read">Read</span>;
+    if (status === 'published') return <span className="badge badge-read">Published</span>;
     if (status === 'archived') return <span className="badge badge-archived">Archived</span>;
     return null;
   };
+
+  const isSelectedTestimonial = selected?.subject?.startsWith('Client testimonial');
+  const legacyRating = selected?.subject?.match(/^Client testimonial - ([1-5])\/5 stars$/);
+  const selectedRating = Number(selected?.rating) || (legacyRating ? Number(legacyRating[1]) : 0);
 
   const initials = name => (name || '?').split(' ').map(p => p[0]).join('').toUpperCase().slice(0, 2);
 
@@ -1235,6 +1674,10 @@ function ContactTab({ triggerToast, setBadgeCount }) {
           <span className="stat-label">Read</span>
           <span className="stat-value">{messages.filter(m => m.status === 'read').length}</span>
         </div>
+        <div className="admin-stat-card success">
+          <span className="stat-label">Published Reviews</span>
+          <span className="stat-value">{messages.filter(m => m.status === 'published').length}</span>
+        </div>
         <div className="admin-stat-card">
           <span className="stat-label">Archived</span>
           <span className="stat-value" style={{ color: 'var(--text-muted)' }}>{messages.filter(m => m.status === 'archived').length}</span>
@@ -1254,6 +1697,7 @@ function ContactTab({ triggerToast, setBadgeCount }) {
                   <SelectItem value="All">All</SelectItem>
                   <SelectItem value="Unread">Unread</SelectItem>
                   <SelectItem value="Read">Read</SelectItem>
+                  <SelectItem value="Published">Published</SelectItem>
                   <SelectItem value="Archived">Archived</SelectItem>
                 </SelectContent>
               </Select>
@@ -1323,6 +1767,24 @@ function ContactTab({ triggerToast, setBadgeCount }) {
                 </div>
               )}
 
+              {isSelectedTestimonial && selectedRating > 0 && (
+                <div role="img" style={{ marginBottom: '0.75rem', color: '#f4b740', fontSize: '1.1rem' }} aria-label={`${selectedRating} out of 5 stars`}>
+                  {'★'.repeat(selectedRating)}{'☆'.repeat(5 - selectedRating)}
+                  <span style={{ marginLeft: '0.5rem', color: 'var(--text-muted)', fontSize: '0.78rem' }}>{selectedRating}/5</span>
+                </div>
+              )}
+
+              {(selected.country || selected.serviceCategory || selected.preferredDate || selected.location || selected.preferredContact) && (
+                <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                  {selected.country && <p><strong>Country of residence:</strong> {selected.country}</p>}
+                  {selected.serviceCategory && <p><strong>Service category:</strong> {selected.serviceCategory}</p>}
+                  {selected.preferredDate && <p><strong>Preferred date:</strong> {selected.preferredDate}</p>}
+                  {selected.location && <p><strong>Assignment location:</strong> {selected.location}</p>}
+                  {selected.preferredContact && <p><strong>Preferred contact:</strong> {selected.preferredContact}</p>}
+                  <p><strong>Privacy consent:</strong> {selected.privacyConsent ? 'Yes' : 'No'}</p>
+                </div>
+              )}
+
               <div style={{ marginBottom: '1.25rem' }}>
                 <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>Message</div>
                 <p style={{ fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.7, margin: 0, padding: '1rem', background: 'var(--bg-light)', borderRadius: 'var(--radius-sm)', whiteSpace: 'pre-wrap' }}>
@@ -1335,13 +1797,30 @@ function ContactTab({ triggerToast, setBadgeCount }) {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {isSelectedTestimonial && selected.status !== 'published' && selected.privacyConsent && (
+                  <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => markStatus(selected.id, 'published')}>
+                    Publish testimonial
+                  </button>
+                )}
+                {isSelectedTestimonial && selected.status !== 'published' && !selected.privacyConsent && (
+                  <p style={{ color: 'var(--danger)', fontSize: '0.78rem', margin: 0 }}>
+                    This testimonial cannot be published without permission.
+                  </p>
+                )}
+                {isSelectedTestimonial && selected.status === 'published' && (
+                  <button className="btn btn-secondary" style={{ width: '100%' }} onClick={() => markStatus(selected.id, 'read')}>
+                    Remove from public testimonials
+                  </button>
+                )}
                 <a href={`mailto:${selected.email}?subject=Re: ${selected.subject || 'Your Enquiry'}`} className="btn btn-primary" style={{ width: '100%' }}>
                   Reply via Email
                 </a>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button className="btn btn-success" style={{ flex: 1 }} onClick={() => markStatus(selected.id, 'read')}>
-                    <Icon name="Check" size={14} /> Mark Read
-                  </button>
+                  {selected.status !== 'published' && (
+                    <button className="btn btn-success" style={{ flex: 1 }} onClick={() => markStatus(selected.id, 'read')}>
+                      <Icon name="Check" size={14} /> Mark Read
+                    </button>
+                  )}
                   <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => markStatus(selected.id, 'archived')}>
                     <Icon name="Archive" size={14} /> Archive
                   </button>
@@ -1365,43 +1844,468 @@ function ContactTab({ triggerToast, setBadgeCount }) {
   );
 }
 
+function OverviewTab({ onNavigate, triggerToast }) {
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadOrders = async () => {
+    setLoading(true);
+    try {
+      setOrders(await getOrders());
+    } catch (error) {
+      console.error('Unable to load operations overview:', error);
+      triggerToast('Unable to load operations overview. Please refresh and try again.', 'danger');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOrders();
+  }, []);
+
+  const pendingCount = orders.filter(order => order.status === 'Pending Assignment').length;
+  const activeCount = orders.filter(order => ['Assigned', 'Order Ready', 'Out for Delivery'].includes(order.status)).length;
+  const completedCount = orders.filter(order => order.status === 'Completed').length;
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayCount = orders.filter(order => {
+    const createdAt = new Date(order.createdAt);
+    return !Number.isNaN(createdAt.getTime()) && createdAt >= todayStart;
+  }).length;
+
+  const activityDays = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - (6 - index));
+    const nextDay = new Date(day);
+    nextDay.setDate(nextDay.getDate() + 1);
+    return {
+      label: day.toLocaleDateString(undefined, { weekday: 'short' }),
+      count: orders.filter(order => {
+        const createdAt = new Date(order.createdAt);
+        return !Number.isNaN(createdAt.getTime()) && createdAt >= day && createdAt < nextDay;
+      }).length
+    };
+  });
+  const maxActivity = Math.max(1, ...activityDays.map(day => day.count));
+  const statusSummary = [
+    { label: 'Pending assignment', count: pendingCount, color: 'pending' },
+    { label: 'In progress', count: activeCount, color: 'active' },
+    { label: 'Completed', count: completedCount, color: 'complete' }
+  ];
+  const recentOrders = orders.slice(0, 5);
+  const statusClass = status => ({
+    'Pending Assignment': 'badge-pending',
+    Assigned: 'badge-assigned',
+    'Order Ready': 'badge-assigned',
+    'Out for Delivery': 'badge-progress',
+    Completed: 'badge-completed',
+    Rejected: 'badge-rejected'
+  }[status] || 'badge-pending');
+
+  return (
+    <div className="admin-overview">
+      <section className="admin-stats-row" aria-label="Operations summary">
+        {[
+          { label: 'Requests today', value: todayCount, icon: 'Package', detail: 'New requests received today' },
+          { label: 'Awaiting dispatch', value: pendingCount, icon: 'MapPin', detail: 'Ready for courier assignment' },
+          { label: 'In progress', value: activeCount, icon: 'Truck', detail: 'Assigned or out for delivery' },
+          { label: 'Completed', value: completedCount, icon: 'CheckCircle', detail: 'Successfully delivered' }
+        ].map(metric => (
+          <div className="admin-stat-card" key={metric.label}>
+            <div className="admin-overview-stat-heading">
+              <span className="stat-label">{metric.label}</span>
+              <span className="admin-overview-stat-icon"><Icon name={metric.icon} size={16} /></span>
+            </div>
+            <span className="stat-value">{loading ? '—' : metric.value}</span>
+            <span className="stat-sub">{metric.detail}</span>
+          </div>
+        ))}
+      </section>
+
+      <section className="admin-overview-charts">
+        <div className="admin-card admin-overview-chart">
+          <div className="admin-card-header">
+            <div>
+              <h2>Request activity</h2>
+              <p>New errands received over the last seven days</p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={loadOrders} disabled={loading}>
+              <Icon name="Refresh" size={14} /> Refresh
+            </button>
+          </div>
+          <div className="admin-activity-bars" role="img" aria-label="Daily order request counts for the last seven days">
+            {activityDays.map(day => (
+              <div className="admin-activity-day" key={day.label}>
+                <span className="admin-activity-count">{loading ? '—' : day.count}</span>
+                <div className="admin-activity-track">
+                  <div className="admin-activity-bar" style={{ height: `${Math.max(4, (day.count / maxActivity) * 100)}%` }} />
+                </div>
+                <span className="admin-activity-label">{day.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="admin-card admin-overview-status">
+          <div className="admin-card-header">
+            <div>
+              <h2>Request status</h2>
+              <p>Current operations across all errands</p>
+            </div>
+          </div>
+          <div className="admin-status-breakdown">
+            {statusSummary.map(item => (
+              <div className="admin-status-breakdown-row" key={item.label}>
+                <div className="admin-status-breakdown-copy">
+                  <span><i className={`admin-status-dot ${item.color}`} />{item.label}</span>
+                  <strong>{loading ? '—' : item.count}</strong>
+                </div>
+                <div className="admin-status-track">
+                  <div
+                    className={`admin-status-fill ${item.color}`}
+                    style={{ width: `${orders.length ? (item.count / orders.length) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm admin-overview-link" onClick={() => onNavigate('orders')}>
+            Open order management <Icon name="ArrowRight" size={14} />
+          </button>
+        </div>
+      </section>
+
+      <div className="admin-card admin-overview-recent">
+        <div className="admin-card-header">
+          <div>
+            <h2>Recent errands</h2>
+            <p>Latest customer requests across the operation</p>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('orders')}>
+            View all orders <Icon name="ArrowRight" size={14} />
+          </button>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr><th>Errand</th><th>Client</th><th>Created</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan="4" className="admin-overview-empty">Loading recent errands…</td></tr>
+              ) : recentOrders.length === 0 ? (
+                <tr><td colSpan="4" className="admin-overview-empty">No errands have been submitted yet.</td></tr>
+              ) : recentOrders.map(order => (
+                <tr key={order.id}>
+                  <td>
+                    <strong>{order.category || 'Errand request'}</strong>
+                    <span className="admin-overview-order-id">#{String(order.id).slice(0, 12)}</span>
+                  </td>
+                  <td>{order.clientName || 'Client'}</td>
+                  <td>{order.createdAt && !Number.isNaN(new Date(order.createdAt).getTime())
+                    ? new Date(order.createdAt).toLocaleDateString()
+                    : '—'}</td>
+                  <td><span className={`badge ${statusClass(order.status)}`}>{order.status || 'Pending Assignment'}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function formatAuditDuration(seconds) {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—';
+  const totalMinutes = Math.floor(Number(seconds) / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m`;
+  return `${Math.max(0, Number(seconds))}s`;
+}
+
+function AuditLogTab() {
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  const [staffType, setStaffType] = useState('all');
+
+  const loadLogs = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    try {
+      setLogs(await getStaffActivityLogs());
+      setLoadError('');
+    } catch (error) {
+      console.error('Unable to load staff activity log:', error);
+      setLoadError(error.message || 'Staff activity could not be loaded. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLogs(true);
+    const intervalId = window.setInterval(() => loadLogs(), 30000);
+    return () => window.clearInterval(intervalId);
+  }, [loadLogs]);
+
+  const filteredLogs = logs.filter(log => {
+    const matchesType = staffType === 'all' || log.staffType === staffType;
+    const query = search.trim().toLowerCase();
+    const searchableText = [
+      log.staffName,
+      log.staffEmail,
+      log.staffType,
+      log.summary,
+      log.orderId,
+      log.orderCategory
+    ].join(' ').toLowerCase();
+    return matchesType && (!query || searchableText.includes(query));
+  });
+  const activeSessions = logs.filter(log => log.eventType === 'session' && log.isActive).length;
+  const completedDeliveries = logs.filter(log => log.eventType === 'delivery_completed').length;
+  const staffCount = new Set(logs.map(log => log.staffUid)).size;
+
+  return (
+    <>
+      <div className="admin-stats-row staff-audit-stats">
+        <div className="admin-stat-card"><div className="stat-label">Staff recorded</div><div className="stat-value">{staffCount}</div></div>
+        <div className="admin-stat-card"><div className="stat-label">Active sessions</div><div className="stat-value">{activeSessions}</div></div>
+        <div className="admin-stat-card"><div className="stat-label">Deliveries completed</div><div className="stat-value">{completedDeliveries}</div></div>
+        <div className="admin-stat-card"><div className="stat-label">Recorded activities</div><div className="stat-value">{logs.length}</div></div>
+      </div>
+
+      <section className="admin-card staff-audit-card">
+        <div className="admin-card-header staff-audit-toolbar">
+          <div>
+            <h2>Employee & rider activity</h2>
+            <p>Sign-in sessions, duty changes, dispatch assignments and delivery progress.</p>
+          </div>
+          <div className="staff-audit-filters">
+            <input
+              className="admin-search"
+              type="search"
+              placeholder="Search staff or activity…"
+              aria-label="Search staff activity"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+            />
+            <select
+              className="form-select"
+              aria-label="Filter by staff type"
+              value={staffType}
+              onChange={event => setStaffType(event.target.value)}
+            >
+              <option value="all">All staff</option>
+              <option value="employee">Front desk</option>
+              <option value="rider">Riders</option>
+            </select>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadLogs(true)} disabled={loading}>
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+
+        {loadError && <p className="staff-audit-error" role="alert">{loadError}</p>}
+        <div className="admin-table-wrap">
+          <table className="admin-table staff-audit-table">
+            <thead>
+              <tr><th>Staff member</th><th>Type</th><th>Activity</th><th>Work item</th><th>Time</th><th>Duration</th></tr>
+            </thead>
+            <tbody>
+              {loading && logs.length === 0 ? (
+                <tr><td colSpan="6" className="staff-audit-empty">Loading staff activity…</td></tr>
+              ) : filteredLogs.map(log => (
+                <tr key={log.id || `${log.staffUid}-${log.eventType}-${log.occurredAt}`}>
+                  <td><strong>{log.staffName || 'Staff member'}</strong><br /><small>{log.staffEmail || ''}</small></td>
+                  <td><span className={`staff-audit-type ${log.staffType}`}>{log.staffType === 'employee' ? 'Front desk' : 'Rider'}</span></td>
+                  <td>
+                    <strong>{log.summary}</strong>
+                    {log.eventType === 'session' && (
+                      <small className="staff-audit-session-state">
+                        {log.isActive ? 'Session active' : log.isStale ? 'Inactive · no recent activity' : 'Signed out'}
+                      </small>
+                    )}
+                  </td>
+                  <td>{log.orderId ? <><strong>#{String(log.orderId).replace(/^order-/i, '').slice(0, 8)}</strong><br /><small>{log.orderCategory || 'Delivery'}</small></> : '—'}</td>
+                  <td>
+                    {log.occurredAt ? new Date(log.occurredAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
+                    {log.endedAt && (
+                      <small className="staff-audit-session-state">
+                        {log.isStale ? 'Last active ' : 'Signed out '}
+                        {new Date(log.endedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                      </small>
+                    )}
+                  </td>
+                  <td>{formatAuditDuration(log.durationSeconds)}</td>
+                </tr>
+              ))}
+              {!loading && !loadError && filteredLogs.length === 0 && (
+                <tr><td colSpan="6" className="staff-audit-empty">
+                  {logs.length ? 'No activity matches those filters.' : 'No staff activity has been recorded yet. Staff sign-ins and work actions will appear here.'}
+                </td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="staff-audit-note">Delivery duration is measured from “Start delivery” to “Mark delivered”. Sign-out is recorded when staff sign out; sessions with no activity for 5 minutes are shown as inactive and timed to their last heartbeat.</p>
+      </section>
+    </>
+  );
+}
+
 /* ═══════════════════════════════════════════════════
    MAIN ADMIN PAGE
 ═══════════════════════════════════════════════════ */
 export default function Admin() {
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState('overview');
   const [toast, setToast] = useState(null);
   const [contactBadge, setContactBadge] = useState(0);
+  const [experienceOpen, setExperienceOpen] = useState(false);
+  const [experienceSubmitted, setExperienceSubmitted] = useState(false);
+  const [experienceLoading, setExperienceLoading] = useState(false);
+  const [experienceStatus, setExperienceStatus] = useState('');
+  const [experienceRating, setExperienceRating] = useState('');
+  const [experienceHoverRating, setExperienceHoverRating] = useState(0);
+  const [experienceForm, setExperienceForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    location: '',
+    experience: '',
+    permission: false,
+  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   const triggerToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
   };
 
+  const openExperienceModal = () => {
+    setExperienceSubmitted(false);
+    setExperienceStatus('');
+    setExperienceOpen(true);
+  };
+
+  const closeExperienceModal = () => {
+    if (!experienceLoading) setExperienceOpen(false);
+  };
+
+  const handleExperienceChange = event => {
+    const { name, value, type, checked } = event.target;
+    setExperienceForm(current => ({
+      ...current,
+      [name]: type === 'checkbox' ? checked : value,
+    }));
+  };
+
+  const handleExperienceSubmit = async event => {
+    event.preventDefault();
+    setExperienceLoading(true);
+    setExperienceStatus('');
+    const testimonial = {
+      id: `testimonial-${Date.now()}`,
+      name: experienceForm.name,
+      email: experienceForm.email,
+      phone: experienceForm.phone,
+      location: experienceForm.location,
+      message: experienceForm.experience,
+      rating: Number(experienceRating),
+      permission: experienceForm.permission,
+      status: 'published',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      if (isDemo) {
+        const entries = JSON.parse(localStorage.getItem('demo_testimonials') || '[]');
+        entries.push(testimonial);
+        localStorage.setItem('demo_testimonials', JSON.stringify(entries));
+      } else {
+        const token = await auth?.currentUser?.getIdToken();
+        if (!token) throw new Error('Please sign in again before submitting.');
+        const response = await fetch('/api/contact-messages', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: experienceForm.name,
+            email: experienceForm.email,
+            phone: experienceForm.phone,
+            country: experienceForm.location,
+            serviceCategory: 'Other',
+            preferredDate: '',
+            location: experienceForm.location,
+            message: experienceForm.experience,
+            preferredContact: 'Email',
+            privacyConsent: experienceForm.permission,
+            subject: 'Client testimonial',
+            rating: Number(experienceRating),
+            website: '',
+          }),
+        });
+        if (!response.ok) throw new Error('Unable to submit your experience.');
+      }
+      setExperienceSubmitted(true);
+      setExperienceRating('');
+      setExperienceForm({ name: '', email: '', phone: '', location: '', experience: '', permission: false });
+      window.dispatchEvent(new Event('rme:testimonials-updated'));
+    } catch (error) {
+      setExperienceStatus(error.message || 'We could not submit your experience. Please try again.');
+    } finally {
+      setExperienceLoading(false);
+    }
+  };
+
   const tabs = [
+    { id: 'overview', label: 'Overview', icon: 'Home' },
     { id: 'orders', label: 'Orders', icon: 'Package' },
+    { id: 'dispatch', label: 'Dispatch', icon: 'Truck' },
+    { id: 'tracking', label: 'Delivery Map', icon: 'MapPin' },
     { id: 'services', label: 'Services & Pricing', icon: 'Wrench' },
-    { id: 'employees', label: 'Employees & Couriers', icon: 'Truck' },
+    { id: 'employees', label: 'Front Desk & Riders', icon: 'Truck' },
+    { id: 'activity', label: 'Staff Activity Log', icon: 'FileText' },
     { id: 'users', label: 'Clients & Users', icon: 'Users' },
     { id: 'contact', label: 'Contact', icon: 'Mail', badge: contactBadge },
   ];
 
+  useEffect(() => {
+    if (!experienceOpen) return undefined;
+    const handleKeyDown = event => {
+      if (event.key === 'Escape') closeExperienceModal();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [experienceOpen, experienceLoading]);
+
   return (
     <div className="admin-wrapper">
       <Toast toast={toast} />
+      <MobileSidebarControls
+        open={mobileMenuOpen}
+        onToggle={() => setMobileMenuOpen(open => !open)}
+        onClose={closeMobileMenu}
+        sidebarId="admin-dashboard-sidebar"
+      />
 
       {/* Sidebar */}
-      <aside className="admin-sidebar">
+      <aside id="admin-dashboard-sidebar" className={`admin-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
         <div className="admin-sidebar-brand">
-          <h2>Errands CMS</h2>
-          <p>Total Administrator Control</p>
+          <PortalLogo />
+          <p>Operations</p>
         </div>
         <ul className="admin-nav">
           {tabs.map(tab => (
             <li key={tab.id} className="admin-nav-item">
               <button
                 className={`admin-nav-btn ${activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => { setActiveTab(tab.id); closeMobileMenu(); }}
               >
                 <Icon name={tab.icon} size={17} />
                 {tab.label}
@@ -1411,13 +2315,18 @@ export default function Admin() {
           ))}
         </ul>
 
-        {/* Quick Portal Switchers */}
-        <div style={{ marginTop: 'auto', paddingTop: '1.5rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-          <Link to="/employee" className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', textDecoration: 'none' }}>
-            <Icon name="Truck" size={14} /> Open Courier View
-          </Link>
-          <Link to="/" className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', textDecoration: 'none' }}>
+        {/* Workspace actions */}
+        <div className="admin-workspace-actions">
+          <Link to="/" className="btn btn-secondary btn-sm admin-workspace-action" onClick={closeMobileMenu}>
             <Icon name="ExternalLink" size={14} /> View Public Site
+          </Link>
+          <button type="button" className="btn btn-secondary btn-sm admin-workspace-action" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
+            Share Your Experience
+          </button>
+          <Link to="/logout" className="btn btn-secondary btn-sm admin-workspace-action" onClick={closeMobileMenu}>
+            <Icon name="LogOut" size={13} />
+            <span className="admin-logout-label-desktop">Log Out</span>
+            <span className="admin-logout-label-mobile">Sign Out</span>
           </Link>
         </div>
       </aside>
@@ -1427,28 +2336,107 @@ export default function Admin() {
         <div className="admin-page-header">
           <div>
             <h1>
+              {activeTab === 'overview' && 'Operations Overview'}
               {activeTab === 'orders' && 'Orders Management'}
+              {activeTab === 'dispatch' && 'Rider Dispatch'}
+              {activeTab === 'tracking' && 'Delivery Tracking'}
               {activeTab === 'services' && 'Services & Pricing Control'}
-              {activeTab === 'employees' && 'Employee & Courier Management'}
+              {activeTab === 'employees' && 'Front Desk & Rider Management'}
+              {activeTab === 'activity' && 'Staff Activity & Audit Log'}
               {activeTab === 'users' && 'Clients & System Users'}
               {activeTab === 'contact' && 'Contact Inquiries'}
             </h1>
             <p>
-              {activeTab === 'orders' && 'Full control to dispatch, reassign couriers, update status, chat with clients, or cancel bookings.'}
-              {activeTab === 'services' && 'Full control to update base prices in GHS, edit service descriptions, and add new services.'}
-              {activeTab === 'employees' && 'Manage delivery riders, assign vehicles, monitor status, and register new employees.'}
-              {activeTab === 'users' && 'View customer accounts and promote or demote user access levels.'}
-              {activeTab === 'contact' && 'Manage client enquiries and support requests.'}
+              {activeTab === 'overview' && 'A live summary of incoming errands, dispatch activity and delivery progress.'}
+              {activeTab === 'orders' && 'Review new requests, assign a courier and keep delivery status current.'}
+              {activeTab === 'dispatch' && 'Assign an available rider and vehicle to a delivery before it goes out.'}
+              {activeTab === 'tracking' && 'Monitor live courier locations and active delivery routes.'}
+              {activeTab === 'services' && 'Maintain service descriptions and published base prices.'}
+              {activeTab === 'employees' && 'Add front desk employees and riders, and maintain rider dispatch details.'}
+              {activeTab === 'activity' && 'Review staff sign-in times, duty changes, dispatch work and delivery durations.'}
+              {activeTab === 'users' && 'Review registered accounts and update access where needed.'}
+              {activeTab === 'contact' && 'Respond to client enquiries and track follow-up.'}
             </p>
           </div>
         </div>
 
+        {activeTab === 'overview' && <OverviewTab onNavigate={setActiveTab} triggerToast={triggerToast} />}
         {activeTab === 'orders' && <OrdersTab triggerToast={triggerToast} />}
+        {activeTab === 'dispatch' && <DispatchTab triggerToast={triggerToast} />}
+        {activeTab === 'tracking' && <TrackingTab />}
         {activeTab === 'services' && <ServicesTab triggerToast={triggerToast} />}
         {activeTab === 'employees' && <EmployeesTab triggerToast={triggerToast} />}
+        {activeTab === 'activity' && <AuditLogTab />}
         {activeTab === 'users' && <UsersTab triggerToast={triggerToast} />}
         {activeTab === 'contact' && <ContactTab triggerToast={triggerToast} setBadgeCount={setContactBadge} />}
       </main>
+
+      {experienceOpen && (
+        <div
+          className="admin-experience-backdrop"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) closeExperienceModal();
+          }}
+        >
+          <section className="admin-experience-modal" role="dialog" aria-modal="true" aria-labelledby="admin-experience-title">
+            {experienceSubmitted ? (
+              <div className="admin-experience-success">
+                <div className="admin-experience-success-icon" aria-hidden="true">✓</div>
+                <h2 id="admin-experience-title">Experience submitted</h2>
+                <p>Thank you for sharing your experience with Run My Errand.</p>
+                <button type="button" className="btn btn-primary" onClick={closeExperienceModal} autoFocus>Done</button>
+              </div>
+            ) : (
+              <>
+                <header className="admin-experience-header">
+                  <div>
+                    <span>Client feedback</span>
+                    <h2 id="admin-experience-title">Share your experience</h2>
+                  </div>
+                  <button type="button" className="admin-experience-close" onClick={closeExperienceModal} aria-label="Close">×</button>
+                </header>
+                <form className="admin-experience-form" onSubmit={handleExperienceSubmit}>
+                  <div className="admin-experience-fields">
+                    <label><span>Name</span><input name="name" value={experienceForm.name} onChange={handleExperienceChange} required maxLength={255} /></label>
+                    <label><span>Location</span><input name="location" value={experienceForm.location} onChange={handleExperienceChange} required maxLength={255} /></label>
+                    <label><span>Email address</span><input name="email" type="email" value={experienceForm.email} onChange={handleExperienceChange} required maxLength={255} /></label>
+                    <label><span>Telephone or WhatsApp</span><input name="phone" type="tel" value={experienceForm.phone} onChange={handleExperienceChange} required maxLength={100} /></label>
+                  </div>
+                  <fieldset className="admin-experience-rating">
+                    <legend>Your rating</legend>
+                    <div onMouseLeave={() => setExperienceHoverRating(0)}>
+                      {[1, 2, 3, 4, 5].map(rating => (
+                        <label key={rating} title={`${rating} ${rating === 1 ? 'star' : 'stars'}`}>
+                          <input
+                            type="radio"
+                            name="rating"
+                            value={rating}
+                            checked={experienceRating === String(rating)}
+                            onChange={event => setExperienceRating(event.target.value)}
+                            onMouseEnter={() => setExperienceHoverRating(rating)}
+                            required
+                          />
+                          <span className={Math.max(experienceHoverRating, Number(experienceRating)) >= rating ? 'filled' : ''}>★</span>
+                        </label>
+                      ))}
+                      <small>{experienceRating ? `${experienceRating} out of 5` : 'Select a rating'}</small>
+                    </div>
+                  </fieldset>
+                  <label className="admin-experience-message"><span>Your experience</span><textarea name="experience" value={experienceForm.experience} onChange={handleExperienceChange} rows={5} required maxLength={5000} /></label>
+                  <label className="admin-experience-permission">
+                    <input name="permission" type="checkbox" checked={experienceForm.permission} onChange={handleExperienceChange} required />
+                    <span>I give permission for Run My Errand to review this feedback for possible publication.</span>
+                  </label>
+                  {experienceStatus && <p className="admin-experience-error" role="alert">{experienceStatus}</p>}
+                  <button type="submit" className="btn btn-primary" disabled={experienceLoading}>
+                    {experienceLoading ? 'Submitting…' : 'Submit Experience'}
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

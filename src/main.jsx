@@ -5,6 +5,7 @@ import '../public/css/tailwind.css';
 import '../public/css/variables.css';
 import '../public/css/main.css';
 import '../public/css/auth.css';
+import './components/mobile-sidebar.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import authBg from '../assets/auth-bg.jpg';
 import './auth.css';
@@ -15,11 +15,16 @@ export default function Signup() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { signup, currentUser } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
+  const requestedLocation = location.state?.from;
+  const returnTo = requestedLocation?.pathname?.startsWith('/') && !requestedLocation.pathname.startsWith('//')
+    ? `${requestedLocation.pathname}${requestedLocation.search || ''}${requestedLocation.hash || ''}`
+    : '/dashboard';
 
   useEffect(() => {
-    if (currentUser) navigate('/dashboard');
-  }, [currentUser, navigate]);
+    if (currentUser) navigate(returnTo, { replace: true });
+  }, [currentUser, navigate, returnTo]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -34,7 +39,7 @@ export default function Signup() {
       setError('');
       setLoading(true);
       await signup(email, password, { name, phone, address });
-      navigate('/dashboard');
+      navigate(returnTo, { replace: true });
     } catch (err) {
       console.error('Signup failed:', err);
       setError(err.message || 'Registration failed. Please try again.');
@@ -49,7 +54,7 @@ export default function Signup() {
   };
 
   return (
-    <div className="auth-container">
+    <div className="auth-container auth-signup-container">
       <div className="auth-backdrop" style={{ backgroundImage: `url(${authBg})` }} />
       <div className="auth-overlay" />
       
@@ -141,7 +146,7 @@ export default function Signup() {
         </form>
 
         <div className="auth-footer">
-          Already have an account? <Link to="/login">Log In</Link>
+          Already have an account? <Link to="/login" state={location.state}>Log In</Link>
         </div>
       </div>
     </div>

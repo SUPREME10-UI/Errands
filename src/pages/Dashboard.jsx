@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { getMessages, sendMessage, getServices } from '../lib/dbHelper';
+import { getMessages, sendMessage, getServices, getOrders } from '../lib/dbHelper';
+import DeliveryMap from '../components/DeliveryMap';
+import PortalLogo from '../components/PortalLogo';
+import MobileSidebarControls from '../components/MobileSidebarControls';
+import { isDemoUser } from '../lib/runtimeMode';
 import './dashboard.css';
 
 // ── Helper: category data ─────────────────────────
@@ -16,39 +20,39 @@ const CATEGORIES = [
 ];
 
 const URGENCY_OPTIONS = [
-  { value: 'Standard', label: 'Standard',     sub: 'Within 24 hours', price: 0,   icon: '🐢', colour: '#64748b' },
-  { value: 'Urgent',   label: 'Urgent',       sub: 'Within 3 hours',  price: 45,  icon: '⚡', colour: '#d97706' },
-  { value: 'Express',  label: 'Express Direct', sub: '90 minutes',    price: 100, icon: '🚀', colour: '#dc2626' },
+  { value: 'Standard', label: 'Standard',     sub: 'Within 24 hours', price: 0,   colour: '#64748b' },
+  { value: 'Urgent',   label: 'Urgent',       sub: 'Within 3 hours',  price: 45,  colour: '#d97706' },
+  { value: 'Express',  label: 'Express Direct', sub: '90 minutes',    price: 100, colour: '#dc2626' },
 ];
 
 // ── Status helpers ─────────────────────────────────
-const STATUS_STEPS = ['Pending Assignment', 'Order Ready', 'Out for Delivery', 'Completed'];
-const getStepIdx   = (s) => STATUS_STEPS.indexOf(s);
+const STATUS_STEPS = ['Pending Assignment', 'Assigned', 'Out for Delivery', 'Completed'];
+const getStepIdx = (s) => {
+  if (s === 'Order Ready' || s === 'Accepted') return 1;
+  return STATUS_STEPS.indexOf(s);
+};
 const getStatusKey = (s) => {
   if (s === 'Pending Assignment') return 'pending';
-  if (s === 'Order Ready')        return 'ready';
+  if (s === 'Order Ready' || s === 'Assigned' || s === 'Accepted') return 'ready';
   if (s === 'Out for Delivery')   return 'delivering';
   if (s === 'Completed')          return 'completed';
+  if (s === 'Rejected')           return 'rejected';
   return 'pending';
 };
 const STEP_LABELS = ['Submitted', 'Prepared', 'En Route', 'Delivered'];
-const STEP_ICONS  = ['📝',        '📦',       '🏍️',      '✅'];
 
-const getETA = (status, urgency) => {
+const getETA = (status) => {
   if (status === 'Completed')        return { label: 'Delivered', cls: 'done' };
-  if (status === 'Out for Delivery') return { label: '10–20 mins away', cls: 'live' };
-  if (status === 'Order Ready') {
-    const t = urgency === 'Express' ? '~5 min' : urgency === 'Urgent' ? '~15 min' : '~30 min';
-    return { label: `Pickup in ${t}`, cls: 'soon' };
-  }
-  const t = urgency === 'Express' ? '~5 min' : urgency === 'Urgent' ? '~20 min' : '~60 min';
-  return { label: `Assigned in ${t}`, cls: '' };
+  if (status === 'Out for Delivery') return { label: 'Courier en route', cls: 'live' };
+  if (status === 'Order Ready' || status === 'Assigned' || status === 'Accepted') return { label: 'Courier assigned', cls: 'soon' };
+  return { label: 'Awaiting courier assignment', cls: '' };
 };
 
 // ── Icon svgs ─────────────────────────────────────
 const Icon = ({ name, size = 18, className = '' }) => {
   const paths = {
     map:    <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></>,
+    star:   <polygon points="12 3 14.8 8.7 21 9.6 16.5 14 17.6 20.2 12 17.3 6.4 20.2 7.5 14 3 9.6 9.2 8.7 12 3"/>,
     plus:   <><path d="M12 5v14M5 12h14"/></>,
     clock:  <><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></>,
     check:  <><polyline points="20 6 9 17 4 12"/></>,
@@ -66,6 +70,7 @@ const Icon = ({ name, size = 18, className = '' }) => {
     upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></>,
     phone:  <><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 13a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.56 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></>,
     x:      <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+    logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -78,9 +83,17 @@ const Icon = ({ name, size = 18, className = '' }) => {
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
 
   // ── Tab / navigation ──────────────────────────────
-  const [activeTab, setActiveTab] = useState('tracking');
+  const [activeTab, setActiveTab] = useState(() => (
+    new URLSearchParams(location.search).get('tab') === 'book' ? 'book' : 'tracking'
+  ));
+
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    setActiveTab(tab === 'book' ? 'book' : 'tracking');
+  }, [location.search]);
 
   // ── Orders ────────────────────────────────────────
   const [orders, setOrders]             = useState([]);
@@ -93,6 +106,22 @@ export default function Dashboard() {
   const [alertHistory, setAlertHistory] = useState([]);
   const [bellOpen, setBellOpen]         = useState(false);
   const [toast, setToast]               = useState(null);
+  const [experienceOpen, setExperienceOpen] = useState(false);
+  const [experienceSubmitted, setExperienceSubmitted] = useState(false);
+  const [experienceLoading, setExperienceLoading] = useState(false);
+  const [experienceStatus, setExperienceStatus] = useState('');
+  const [experienceHoverRating, setExperienceHoverRating] = useState(0);
+  const [experienceForm, setExperienceForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    location: '',
+    rating: '',
+    experience: '',
+    permission: false,
+  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   // ── Chat ─────────────────────────────────────────
   const [chatOrderId, setChatOrderId] = useState(null);
@@ -157,13 +186,99 @@ export default function Dashboard() {
   })();
 
   // ── Helpers ───────────────────────────────────────
-  const isDemo = !import.meta.env.VITE_FIREBASE_API_KEY ||
-    import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY') ||
-    currentUser?.uid?.startsWith('demo-');
+  const isDemo = isDemoUser(currentUser);
 
   const triggerToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4500);
+  };
+
+  const openExperienceModal = () => {
+    setExperienceSubmitted(false);
+    setExperienceStatus('');
+    setExperienceForm(current => ({
+      ...current,
+      name: current.name || currentUser?.displayName || '',
+      email: current.email || currentUser?.email || '',
+    }));
+    setExperienceOpen(true);
+  };
+
+  const closeExperienceModal = () => {
+    if (!experienceLoading) setExperienceOpen(false);
+  };
+
+  const handleExperienceChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    setExperienceForm(current => ({
+      ...current,
+      [name]: type === 'checkbox' ? checked : value,
+    }));
+  };
+
+  const handleExperienceSubmit = async (event) => {
+    event.preventDefault();
+    setExperienceLoading(true);
+    setExperienceStatus('');
+
+    const testimonial = {
+      id: `testimonial-${Date.now()}`,
+      name: experienceForm.name,
+      email: experienceForm.email,
+      phone: experienceForm.phone,
+      location: experienceForm.location,
+      message: experienceForm.experience,
+      rating: Number(experienceForm.rating),
+      permission: experienceForm.permission,
+      status: 'published',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      if (isDemo) {
+        const entries = JSON.parse(localStorage.getItem('demo_testimonials') || '[]');
+        entries.push(testimonial);
+        localStorage.setItem('demo_testimonials', JSON.stringify(entries));
+      } else {
+        const token = await currentUser.getIdToken();
+        const response = await fetch('/api/contact-messages', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: experienceForm.name,
+            email: experienceForm.email,
+            phone: experienceForm.phone,
+            country: experienceForm.location,
+            serviceCategory: 'Other',
+            preferredDate: '',
+            location: experienceForm.location,
+            message: experienceForm.experience,
+            preferredContact: 'Email',
+            privacyConsent: experienceForm.permission,
+            subject: 'Client testimonial',
+            rating: Number(experienceForm.rating),
+            website: '',
+          }),
+        });
+        if (!response.ok) throw new Error('Unable to submit your experience.');
+      }
+      setExperienceSubmitted(true);
+      setExperienceForm({
+        name: currentUser?.displayName || '',
+        email: currentUser?.email || '',
+        phone: '',
+        location: '',
+        rating: '',
+        experience: '',
+        permission: false,
+      });
+      window.dispatchEvent(new Event('rme:testimonials-updated'));
+    } catch (error) {
+      console.error('Unable to submit testimonial:', error);
+      setExperienceStatus(error.message || 'We could not submit your experience. Please try again.');
+    } finally {
+      setExperienceLoading(false);
+    }
   };
 
   const addAlert = (text) => {
@@ -174,15 +289,15 @@ export default function Dashboard() {
   const fetchOrders = async () => {
     if (!currentUser) return;
     if (isDemo) {
-      const all = JSON.parse(localStorage.getItem('demo_orders') || '[]');
+      const all = await getOrders();
       const mine = all.filter(o => o.userId === currentUser.uid)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setOrders(prev => {
         mine.forEach(o => {
           const old = prev.find(x => x.id === o.id);
-          if (old && old.status !== o.status) {
+          if (old && (old.status !== o.status || old.riderName !== o.riderName)) {
             triggerToast(`Errand status: ${o.status}`, 'warning');
-            addAlert(`Order ${o.id} → ${o.status}`);
+            addAlert(`Order ${o.id} → ${o.status}${o.riderName ? ` · Rider: ${o.riderName}` : ''}`);
           }
         });
         return mine;
@@ -191,14 +306,18 @@ export default function Dashboard() {
       return;
     }
     try {
-      const res = await fetch(`/api/orders?userId=${encodeURIComponent(currentUser.uid)}`);
+      const token = await currentUser.getIdToken();
+      const res = await fetch(`/api/orders?userId=${encodeURIComponent(currentUser.uid)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to fetch orders');
       const data = await res.json();
       setOrders(prev => {
         data.forEach(o => {
           const old = prev.find(x => x.id === o.id);
-          if (old && old.status !== o.status) {
+          if (old && (old.status !== o.status || old.riderName !== o.riderName)) {
             triggerToast(`Errand status updated → ${o.status}`, 'warning');
-            addAlert(`Order ${o.id} is now: ${o.status}. Rider: ${o.riderName || 'Pending'}`);
+            addAlert(`Order ${o.id} is now: ${o.status}${o.riderName ? `. Rider: ${o.riderName}` : ''}`);
           }
         });
         return data;
@@ -216,14 +335,23 @@ export default function Dashboard() {
     return () => clearInterval(iv);
   }, [currentUser]);
 
+  useEffect(() => {
+    if (!experienceOpen) return undefined;
+    const handleKeyDown = event => {
+      if (event.key === 'Escape') closeExperienceModal();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [experienceOpen, experienceLoading]);
+
   // Pre-select service from URL param
   useEffect(() => {
     const p = new URLSearchParams(location.search).get('service');
     if (p) {
-      const match = CATEGORIES.find(c => c.value === p);
+      const match = categoriesList.find(c => c.value === p) || CATEGORIES.find(c => c.value === p);
       if (match) { setCategory(match.value); setActiveTab('book'); }
     }
-  }, [location.search]);
+  }, [location.search, categoriesList]);
 
   // Scroll chat to bottom on new messages
   useEffect(() => {
@@ -233,8 +361,8 @@ export default function Dashboard() {
   // ── Filtered orders ───────────────────────────────
   const filterOrders = (tab) => {
     let list = orders;
-    if (tab === 'tracking') list = list.filter(o => o.status !== 'Completed');
-    if (tab === 'history')  list = list.filter(o => o.status === 'Completed');
+    if (tab === 'tracking') list = list.filter(o => o.status !== 'Completed' && o.status !== 'Rejected');
+    if (tab === 'history')  list = list.filter(o => o.status === 'Completed' || o.status === 'Rejected');
     if (filterStatus !== 'all' && tab === 'tracking') {
       const map = { pending: 'Pending Assignment', ready: 'Order Ready', delivering: 'Out for Delivery' };
       if (map[filterStatus]) list = list.filter(o => o.status === map[filterStatus]);
@@ -255,15 +383,26 @@ export default function Dashboard() {
   const openChat = async (orderId) => {
     if (chatOrderId === orderId) { setChatOrderId(null); return; }
     setChatOrderId(orderId);
-    const msgs = await getMessages(orderId);
-    setMessages(msgs);
+    try {
+      const msgs = await getMessages(orderId);
+      setMessages(msgs);
+    } catch (error) {
+      console.error('Unable to load order chat:', error);
+      setChatOrderId(null);
+      triggerToast('Unable to load this conversation.', 'danger');
+    }
   };
   const handleSend = async () => {
     if (!newMessage.trim() || !chatOrderId) return;
-    await sendMessage(chatOrderId, newMessage, currentUser?.displayName || 'Client', 'client');
-    setNewMessage('');
-    const msgs = await getMessages(chatOrderId);
-    setMessages(msgs);
+    try {
+      await sendMessage(chatOrderId, newMessage, currentUser?.displayName || 'Client', 'client');
+      setNewMessage('');
+      const msgs = await getMessages(chatOrderId);
+      setMessages(msgs);
+    } catch (error) {
+      console.error('Unable to send order chat message:', error);
+      triggerToast('Unable to send your message. Please try again.', 'danger');
+    }
   };
 
   // ── Mark Delivered ────────────────────────────────
@@ -274,11 +413,13 @@ export default function Dashboard() {
         const all = JSON.parse(localStorage.getItem('demo_orders') || '[]');
         localStorage.setItem('demo_orders', JSON.stringify(all.map(o => o.id === orderId ? { ...o, status: 'Completed' } : o)));
       } else {
-        await fetch(`/api/orders/${orderId}`, {
+        const token = await currentUser.getIdToken();
+        const response = await fetch(`/api/orders/${orderId}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'Completed' }),
         });
+        if (!response.ok) throw new Error('Failed to confirm delivery');
       }
       triggerToast('Errand marked as delivered. Thank you!', 'success');
       fetchOrders();
@@ -318,21 +459,18 @@ export default function Dashboard() {
         all.push({ id: newOrderId, ...data });
         localStorage.setItem('demo_orders', JSON.stringify(all));
       } else {
-        const res   = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        const token = await currentUser.getIdToken();
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        if (!res.ok) throw new Error('Failed to create order');
         const saved = await res.json();
         newOrderId  = saved.id;
-        fetch('/api/send-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: [currentUser.email, 'support@runmyerrand.com'],
-            subject: `New Errand Booked: ${newOrderId} [${urgency}]`,
-            html: `<h2>New Errand!</h2><p><b>ID:</b> ${newOrderId}</p><p><b>Category:</b> ${category}</p><p><b>Pickup:</b> ${pickup}</p><p><b>Dropoff:</b> ${dropoff}</p><p><b>Priority:</b> ${urgency}</p><p><b>Client:</b> ${currentUser.email}</p><hr/><p>${description}</p>`,
-          }),
-        }).catch(() => {});
       }
       triggerToast(`Order ${newOrderId} booked! 🎉`, 'success');
-      addAlert(`Rider allocation underway for ${newOrderId}.`);
+      addAlert(`Request ${newOrderId} submitted. Status updates will appear here.`);
       setCategory(''); setPickup(''); setDropoff(''); setDescription(''); setUrgency('Standard'); setSelectedFiles([]); setCurrentStep(1);
       setActiveTab('tracking');
       fetchOrders();
@@ -345,9 +483,9 @@ export default function Dashboard() {
   };
 
   // ── Stats ─────────────────────────────────────────
-  const activeCount    = orders.filter(o => o.status !== 'Completed').length;
+  const activeOrders   = orders.filter(o => o.status !== 'Completed' && o.status !== 'Rejected');
+  const activeCount    = activeOrders.length;
   const completedCount = orders.filter(o => o.status === 'Completed').length;
-  const totalSpent     = orders.filter(o => o.status === 'Completed').length * 52; // approx
 
   // ─────────────────────────────────────────────────
   // RENDER
@@ -364,43 +502,67 @@ export default function Dashboard() {
       )}
 
       <div className="dash-grid">
+        <MobileSidebarControls
+          open={mobileMenuOpen}
+          onToggle={() => setMobileMenuOpen(open => !open)}
+          onClose={closeMobileMenu}
+          sidebarId="client-dashboard-sidebar"
+        />
         {/* ════ SIDEBAR ════ */}
-        <aside className="dash-sidebar">
+        <aside id="client-dashboard-sidebar" className={`dash-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+          <div className="dash-sidebar-brand">
+            <PortalLogo />
+          </div>
+
           {/* User card */}
           <div className="dash-user-card">
             <div className="dash-user-avatar">{initials}</div>
             <div>
               <div className="dash-user-name">{currentUser?.displayName || 'Client'}</div>
-              <div className="dash-user-role">Premium Member</div>
+              <div className="dash-user-role">Client account</div>
             </div>
           </div>
 
           <div className="dash-sidebar-label">Navigation</div>
 
-          <div className={`dash-nav-item ${activeTab === 'tracking' ? 'active' : ''}`} onClick={() => setActiveTab('tracking')}>
+          <button type="button" className={`dash-nav-item ${activeTab === 'tracking' ? 'active' : ''}`} aria-label="Active deliveries" aria-current={activeTab === 'tracking' ? 'page' : undefined} onClick={() => { setActiveTab('tracking'); closeMobileMenu(); }}>
             <Icon name="map" size={18} />
             <span>Active Errands</span>
             {activeCount > 0 && <span className="nav-badge">{activeCount}</span>}
-          </div>
+          </button>
 
-          <div className={`dash-nav-item ${activeTab === 'book' ? 'active' : ''}`} onClick={() => setActiveTab('book')}>
+          <button type="button" className={`dash-nav-item ${activeTab === 'map' ? 'active' : ''}`} aria-label="Delivery map" aria-current={activeTab === 'map' ? 'page' : undefined} onClick={() => { setActiveTab('map'); closeMobileMenu(); }}>
+            <Icon name="pin" size={18} />
+            <span>Delivery Map</span>
+            {activeOrders.length > 0 && <span className="nav-badge">{activeOrders.length}</span>}
+          </button>
+
+          <button type="button" className={`dash-nav-item ${activeTab === 'book' ? 'active' : ''}`} aria-label="Book an errand" aria-current={activeTab === 'book' ? 'page' : undefined} onClick={() => { setActiveTab('book'); closeMobileMenu(); }}>
             <Icon name="plus" size={18} />
             <span>Book an Errand</span>
-          </div>
+          </button>
 
-          <div className={`dash-nav-item ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
+          <button type="button" className={`dash-nav-item ${activeTab === 'history' ? 'active' : ''}`} aria-label="Order history" aria-current={activeTab === 'history' ? 'page' : undefined} onClick={() => { setActiveTab('history'); closeMobileMenu(); }}>
             <Icon name="clock" size={18} />
             <span>Order History</span>
             {completedCount > 0 && <span className="nav-badge" style={{ background: '#10b981' }}>{completedCount}</span>}
-          </div>
+          </button>
+
+          <button type="button" className="dash-nav-item" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
+            <Icon name="star" size={18} />
+            <span>Share Your Experience</span>
+          </button>
 
           <div className="dash-sidebar-label" style={{ marginTop: '0.5rem' }}>Alerts</div>
 
           {/* Bell */}
           <div className="dash-bell-wrap">
-            <div
+            <button
+              type="button"
               className={`dash-nav-item ${bellOpen ? 'active' : ''}`}
-              onClick={() => setBellOpen(o => !o)}
+              aria-label="Notifications"
+              aria-expanded={bellOpen}
+              onClick={() => { setBellOpen(o => !o); closeMobileMenu(); }}
             >
               <div style={{ position: 'relative' }}>
                 <Icon name="bell" size={18} />
@@ -410,7 +572,7 @@ export default function Dashboard() {
               </div>
               <span>Notifications</span>
               {alertHistory.length > 0 && <span className="nav-badge" style={{ background: '#f59e0b' }}>{alertHistory.length}</span>}
-            </div>
+            </button>
 
             {bellOpen && (
               <div className="dash-bell-dropdown">
@@ -437,6 +599,17 @@ export default function Dashboard() {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            className="dash-nav-item dash-logout-item"
+            aria-label="Log out"
+            title="Log out"
+            onClick={() => navigate('/logout')}
+          >
+            <Icon name="logout" size={18} />
+            <span>Log out</span>
+          </button>
         </aside>
 
         {/* ════ MAIN ════ */}
@@ -445,14 +618,16 @@ export default function Dashboard() {
           {/* Page header */}
           <div className="dash-page-header">
             <h1 className="dash-page-title">
-              {activeTab === 'tracking' && '📍 Active Errands'}
-              {activeTab === 'book'     && '📝 Book an Errand'}
-              {activeTab === 'history'  && '🧾 Order History'}
+              {activeTab === 'tracking' && 'Active deliveries'}
+              {activeTab === 'map' && 'Delivery Map'}
+              {activeTab === 'book'     && 'Book a delivery'}
+              {activeTab === 'history'  && 'Delivery history'}
             </h1>
             <p className="dash-page-sub">
-              {activeTab === 'tracking' && 'Real-time tracking for all your active errand requests.'}
-              {activeTab === 'book'     && 'Fill out the wizard to dispatch a rider in minutes.'}
-              {activeTab === 'history'  && 'Browse and download invoices for completed errands.'}
+              {activeTab === 'tracking' && 'Follow each request from confirmation through delivery.'}
+              {activeTab === 'map' && 'Track couriers currently on the way with live location updates.'}
+              {activeTab === 'book'     && 'Share the collection and destination details for your request.'}
+              {activeTab === 'history'  && 'Review your previously completed delivery requests.'}
             </p>
           </div>
 
@@ -478,14 +653,50 @@ export default function Dashboard() {
             </div>
             <div className="dash-stat-card">
               <div className="dash-stat-icon" style={{ background:'rgba(245,158,11,0.1)' }}>
-                <span style={{ fontSize:'1.1rem' }}>₵</span>
+                <Icon name="file" size={20} />
               </div>
               <div>
-                <div className="dash-stat-num">{completedCount * 52}</div>
-                <div className="dash-stat-lbl">GHS Spent</div>
+                <div className="dash-stat-num">{orders.length}</div>
+                <div className="dash-stat-lbl">Total requests</div>
               </div>
             </div>
           </div>
+
+          {activeTab === 'map' && (
+            <div className="dash-tracking-map-list">
+              {ordersLoading ? (
+                <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)' }}>
+                  <p>Loading active deliveries…</p>
+                </div>
+              ) : activeOrders.length === 0 ? (
+                <div className="empty-state">
+                  <Icon name="map" size={32} />
+                  <h3>No active deliveries</h3>
+                  <p>Pickup and delivery maps will appear here when you submit a request.</p>
+                  <button className="order-btn primary" style={{ margin: '0 auto' }} onClick={() => setActiveTab('tracking')}>
+                    View Active Errands
+                  </button>
+                </div>
+              ) : (
+                activeOrders.map(order => (
+                  <article key={order.id} className="order-card status-delivering dash-tracking-map-card">
+                    <div className="order-card-top">
+                      <div>
+                        <span className="order-id-badge">#{String(order.id).slice(-8).toUpperCase()}</span>
+                        <div className="dash-tracking-map-category">{order.category}</div>
+                        <p>{order.pickupLocation} <span aria-hidden="true">→</span> {order.dropoffLocation}</p>
+                      </div>
+                      <span className={`status-pill ${getStatusKey(order.status)}`}>
+                        <span className="status-pill-dot" />
+                        {order.status}
+                      </span>
+                    </div>
+                    <DeliveryMap order={order} />
+                  </article>
+                ))
+              )}
+            </div>
+          )}
 
           {/* ─────────── TAB: TRACKING ─────────── */}
           {activeTab === 'tracking' && (
@@ -518,7 +729,7 @@ export default function Dashboard() {
                 </div>
               ) : filterOrders('tracking').length === 0 ? (
                 <div className="empty-state">
-                  <span style={{ fontSize:'3rem' }}>📭</span>
+                  <Icon name="file" size={32} />
                   <h3>No Active Errands</h3>
                   <p>{searchTerm || filterStatus !== 'all' ? 'No results match your filters.' : 'Book your first errand to get started!'}</p>
                   <button
@@ -534,7 +745,7 @@ export default function Dashboard() {
                   {filterOrders('tracking').map(order => {
                     const stepIdx   = getStepIdx(order.status);
                     const statusKey = getStatusKey(order.status);
-                    const eta       = getETA(order.status, order.urgency);
+                    const eta       = getETA(order.status);
                     const isExp     = expandedId === order.id;
                     const urgOpt    = URGENCY_OPTIONS.find(u => u.value === order.urgency);
 
@@ -550,7 +761,7 @@ export default function Dashboard() {
                                 {order.status}
                               </span>
                               <span className={`urgency-pill ${urgOpt?.value?.toLowerCase() || 'standard'}`}>
-                                {urgOpt?.icon} {order.urgency}
+                                {order.urgency}
                               </span>
                             </div>
                             <div style={{ fontSize:'0.9rem', fontWeight:700, color:'var(--text-main)' }}>{order.category}</div>
@@ -560,15 +771,15 @@ export default function Dashboard() {
                               </div>
                             )}
                           </div>
-                          <div className={`eta-badge ${eta.cls}`} title="Estimated arrival time">
-                            ⏱ {eta.label}
+                          <div className={`eta-badge ${eta.cls}`} title="Current delivery stage">
+                            {eta.label}
                           </div>
                         </div>
 
                         {/* Route */}
                         <div style={{ display:'flex', gap:'1rem', flexWrap:'wrap', margin:'0.875rem 0', padding:'0.875rem 1rem', background:'var(--bg-light)', borderRadius:'10px' }}>
                           <div style={{ display:'flex', alignItems:'center', gap:'0.4rem', fontSize:'0.82rem', flex:1, minWidth:'160px' }}>
-                            <span style={{ fontSize:'0.9rem' }}>📍</span>
+                            <Icon name="pin" size={16} />
                             <div>
                               <div style={{ fontSize:'0.65rem', color:'var(--text-muted)', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Pickup</div>
                               <div style={{ fontWeight:600, color:'var(--text-main)' }}>{order.pickupLocation}</div>
@@ -576,7 +787,7 @@ export default function Dashboard() {
                           </div>
                           <div style={{ display:'flex', alignItems:'center', color:'var(--text-muted)', fontSize:'0.85rem' }}>→</div>
                           <div style={{ display:'flex', alignItems:'center', gap:'0.4rem', fontSize:'0.82rem', flex:1, minWidth:'160px' }}>
-                            <span style={{ fontSize:'0.9rem' }}>🎯</span>
+                            <Icon name="target" size={16} />
                             <div>
                               <div style={{ fontSize:'0.65rem', color:'var(--text-muted)', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>Dropoff</div>
                               <div style={{ fontWeight:600, color:'var(--text-main)' }}>{order.dropoffLocation}</div>
@@ -585,7 +796,7 @@ export default function Dashboard() {
                         </div>
 
                         {/* Progress timeline */}
-                        <div className="track-timeline">
+                        {order.status !== 'Rejected' && <div className="track-timeline">
                           {STATUS_STEPS.map((step, i) => {
                             const isDone   = stepIdx > i;
                             const isActive = stepIdx === i;
@@ -594,7 +805,7 @@ export default function Dashboard() {
                               <React.Fragment key={step}>
                                 <div className={`track-step ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}`}>
                                   <div className="track-step-dot">
-                                    {isDone ? <Icon name="check" size={13} /> : <span style={{ fontSize:'0.7rem' }}>{STEP_ICONS[i]}</span>}
+                                    {isDone ? <Icon name="check" size={13} /> : <span style={{ fontSize:'0.7rem' }}>{i + 1}</span>}
                                   </div>
                                   <div className="track-step-lbl">{STEP_LABELS[i]}</div>
                                 </div>
@@ -604,13 +815,13 @@ export default function Dashboard() {
                               </React.Fragment>
                             );
                           })}
-                        </div>
+                        </div>}
 
                         {/* Rider panel */}
                         {isExp && (
                           <div className="rider-panel">
                             <div className="rider-panel-head">
-                              <span>🏍️</span> Assigned Courier
+                              <Icon name="user" size={15} /> Assigned Courier
                             </div>
                             {order.riderName ? (
                               <div className="rider-info-row">
@@ -619,14 +830,14 @@ export default function Dashboard() {
                                   <div className="rider-name">{order.riderName}</div>
                                   {order.riderVehicleType && (
                                     <div className="rider-vehicle-chip">
-                                      🚗 {order.riderColor} {order.riderVehicleType} • {order.riderPlate}
+                                      {[order.riderColor, order.riderVehicleType, order.riderPlate].filter(Boolean).join(' · ')}
                                     </div>
                                   )}
-                                  <div className="rider-meta">
-                                    {new Date(order.createdAt).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' })}
-                                    {' · '}
-                                    GHS {costs.total.toFixed(2)} est.
-                                  </div>
+                                  {order.createdAt && (
+                                    <div className="rider-meta">
+                                      Request placed {new Date(order.createdAt).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' })}
+                                    </div>
+                                  )}
                                 </div>
                                 {order.riderPhone && (
                                   <a href={`tel:${order.riderPhone}`} className="rider-phone-btn">
@@ -692,6 +903,7 @@ export default function Dashboard() {
                             </button>
                           )}
                         </div>
+                        <DeliveryMap order={order} />
                       </div>
                     );
                   })}
@@ -705,23 +917,70 @@ export default function Dashboard() {
             <div className="wizard-grid">
               {/* Wizard form card */}
               <div className="wizard-card">
-                {/* Stepper */}
-                <div className="stepper-container">
-                  {[1,2,3,4].map((s, i) => (
-                    <React.Fragment key={s}>
-                      <div
-                        className={`step-node ${currentStep === s ? 'active' : ''} ${currentStep > s ? 'completed' : ''}`}
-                        onClick={() => currentStep > s && setCurrentStep(s)}
-                        style={{ cursor: currentStep > s ? 'pointer' : 'default' }}
-                      >
-                        <div className="step-num">
-                          {currentStep > s ? <Icon name="check" size={14} /> : s}
+                <div className="wizard-progress-row">
+                  <div className="stepper-container">
+                    {[1,2,3,4].map((s, i) => (
+                      <React.Fragment key={s}>
+                        <div
+                          className={`step-node ${currentStep === s ? 'active' : ''} ${currentStep > s ? 'completed' : ''}`}
+                          onClick={() => currentStep > s && setCurrentStep(s)}
+                          style={{ cursor: currentStep > s ? 'pointer' : 'default' }}
+                        >
+                          <div className="step-num">
+                            {currentStep > s ? <Icon name="check" size={14} /> : s}
+                          </div>
+                          <span className="step-label">{['Category','Route','Details','Confirm'][i]}</span>
                         </div>
-                        <span className="step-label">{['Category','Route','Details','Confirm'][i]}</span>
+                        {i < 3 && <div className={`step-connector ${currentStep > s ? 'done' : ''}`} />}
+                      </React.Fragment>
+                    ))}
+                  </div>
+
+                  <details className="wizard-estimate-nav">
+                    <summary className="wizard-estimate-toggle">
+                      <span>Live estimate</span>
+                      <strong>GHS {costs.total.toFixed(2)}</strong>
+                      <Icon name="down" size={14} />
+                    </summary>
+                    <div className="wizard-estimate-dropdown">
+                      <div className="wizard-sidebar-card">
+                        <div style={{ fontSize:'0.75rem', fontWeight:700, letterSpacing:'0.08em', textTransform:'uppercase', color:'var(--text-muted)', marginBottom:'1rem' }}>💰 Live Estimate</div>
+                        <p style={{ fontSize:'0.78rem', color:'var(--text-muted)', marginBottom:'1.25rem', lineHeight:1.5 }}>Dynamic pricing based on service & priority.</p>
+
+                        <div className="estimate-row">
+                          <span>Base Rate</span>
+                          <strong>GHS {costs.base.toFixed(2)}</strong>
+                        </div>
+                        <div className="estimate-row">
+                          <span>Urgency Add-on</span>
+                          <strong style={{ color: costs.surcharge > 0 ? '#d97706' : 'var(--text-muted)' }}>+GHS {costs.surcharge.toFixed(2)}</strong>
+                        </div>
+                        <div className="estimate-row">
+                          <span>VAT (5%)</span>
+                          <strong>GHS {costs.tax.toFixed(2)}</strong>
+                        </div>
+                        <div className="estimate-total-box" style={{ marginTop:'1rem' }}>
+                          <span style={{ fontWeight:600, fontSize:'0.9rem' }}>Total</span>
+                          <strong style={{ fontSize:'1.4rem' }}>GHS {costs.total.toFixed(2)}</strong>
+                        </div>
+
+                        {urgency && (
+                          <div style={{ marginTop:'1rem', background:'rgba(0,82,255,0.06)', border:'1px solid rgba(0,82,255,0.15)', borderRadius:'10px', padding:'0.875rem', fontSize:'0.8rem' }}>
+                            <div style={{ fontWeight:700, color:'var(--primary)', marginBottom:'0.35rem' }}>⏱ Dispatch ETA</div>
+                            <div style={{ color:'var(--text-muted)' }}>
+                              {urgency === 'Express'  ? 'Your errand will be dispatched in ~5 minutes.' : ''}
+                              {urgency === 'Urgent'   ? 'Rider assigned within ~20 minutes.' : ''}
+                              {urgency === 'Standard' ? 'Handled within the next 24 hours.' : ''}
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ marginTop:'0.875rem', padding:'0.75rem', background:'rgba(16,185,129,0.07)', borderRadius:'10px', border:'1px solid rgba(16,185,129,0.2)', fontSize:'0.75rem', color:'var(--text-main)', lineHeight:1.5 }}>
+                          💡 <strong>Tip:</strong> Express pricing is ideal for time-critical errands like visa or courier runs.
+                        </div>
                       </div>
-                      {i < 3 && <div className={`step-connector ${currentStep > s ? 'done' : ''}`} />}
-                    </React.Fragment>
-                  ))}
+                    </div>
+                  </details>
                 </div>
 
                 <form onSubmit={handleBookErrand} id="errand-wizard-form">
@@ -753,7 +1012,7 @@ export default function Dashboard() {
                     <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.5rem' }}>Enter pickup and dropoff addresses in Accra.</p>
 
                     <div className="form-group">
-                      <label className="form-label" htmlFor="pickup-input">📍 Pickup Location *</label>
+                      <label className="form-label" htmlFor="pickup-input">Pickup Location *</label>
                       <div className="route-input-wrap">
                         <Icon name="pin" size={16} />
                         <input
@@ -770,7 +1029,7 @@ export default function Dashboard() {
                     <div style={{ display:'flex', justifyContent:'center', color:'var(--text-muted)', margin:'0.5rem 0', fontSize:'1.25rem' }}>↓</div>
 
                     <div className="form-group">
-                      <label className="form-label" htmlFor="dropoff-input">🎯 Dropoff Location *</label>
+                      <label className="form-label" htmlFor="dropoff-input">Dropoff Location *</label>
                       <div className="route-input-wrap">
                         <Icon name="target" size={16} />
                         <input
@@ -804,7 +1063,6 @@ export default function Dashboard() {
                           onClick={() => setUrgency(opt.value)}
                           id={`urgency-${opt.value}`}
                         >
-                          <span className="urgency-option-icon">{opt.icon}</span>
                           <div>
                             <div className="urgency-option-name">{opt.label}</div>
                             <div className="urgency-option-desc">{opt.sub}</div>
@@ -907,44 +1165,6 @@ export default function Dashboard() {
                 </form>
               </div>
 
-              {/* Live estimate sidebar */}
-              <div className="wizard-sidebar-card">
-                <div style={{ fontSize:'0.75rem', fontWeight:700, letterSpacing:'0.08em', textTransform:'uppercase', color:'var(--text-muted)', marginBottom:'1rem' }}>💰 Live Estimate</div>
-                <p style={{ fontSize:'0.78rem', color:'var(--text-muted)', marginBottom:'1.25rem', lineHeight:1.5 }}>Dynamic pricing based on service & priority.</p>
-
-                <div className="estimate-row">
-                  <span>Base Rate</span>
-                  <strong>GHS {costs.base.toFixed(2)}</strong>
-                </div>
-                <div className="estimate-row">
-                  <span>Urgency Add-on</span>
-                  <strong style={{ color: costs.surcharge > 0 ? '#d97706' : 'var(--text-muted)' }}>+GHS {costs.surcharge.toFixed(2)}</strong>
-                </div>
-                <div className="estimate-row">
-                  <span>VAT (5%)</span>
-                  <strong>GHS {costs.tax.toFixed(2)}</strong>
-                </div>
-                <div className="estimate-total-box" style={{ marginTop:'1rem' }}>
-                  <span style={{ fontWeight:600, fontSize:'0.9rem' }}>Total</span>
-                  <strong style={{ fontSize:'1.4rem' }}>GHS {costs.total.toFixed(2)}</strong>
-                </div>
-
-                {/* ETA preview */}
-                {urgency && (
-                  <div style={{ marginTop:'1rem', background:'rgba(0,82,255,0.06)', border:'1px solid rgba(0,82,255,0.15)', borderRadius:'10px', padding:'0.875rem', fontSize:'0.8rem' }}>
-                    <div style={{ fontWeight:700, color:'var(--primary)', marginBottom:'0.35rem' }}>⏱ Dispatch ETA</div>
-                    <div style={{ color:'var(--text-muted)' }}>
-                      {urgency === 'Express'  ? 'Your errand will be dispatched in ~5 minutes.' : ''}
-                      {urgency === 'Urgent'   ? 'Rider assigned within ~20 minutes.' : ''}
-                      {urgency === 'Standard' ? 'Handled within the next 24 hours.' : ''}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ marginTop:'0.875rem', padding:'0.75rem', background:'rgba(16,185,129,0.07)', borderRadius:'10px', border:'1px solid rgba(16,185,129,0.2)', fontSize:'0.75rem', color:'var(--text-main)', lineHeight:1.5 }}>
-                  💡 <strong>Tip:</strong> Express pricing is ideal for time-critical errands like visa or courier runs.
-                </div>
-              </div>
             </div>
           )}
 
@@ -958,7 +1178,7 @@ export default function Dashboard() {
                     id="history-search"
                     className="dash-search-input"
                     type="text"
-                    placeholder="Search completed orders…"
+                    placeholder="Search delivery history…"
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                   />
@@ -967,24 +1187,20 @@ export default function Dashboard() {
 
               {filterOrders('history').length === 0 ? (
                 <div className="empty-state">
-                  <span style={{ fontSize:'3rem' }}>🧾</span>
-                  <h3>No Completed Errands</h3>
-                  <p>{searchTerm ? 'No results for that search.' : 'Once your errands are delivered, they appear here as invoices.'}</p>
+                  <Icon name="file" size={30} />
+                  <h3>No delivery history</h3>
+                  <p>{searchTerm ? 'No results for that search.' : 'Completed and closed requests will appear here.'}</p>
                 </div>
               ) : (
                 <div style={{ display:'flex', flexDirection:'column', gap:'1.25rem' }}>
                   {filterOrders('history').map(order => {
-                    const urgOpt = URGENCY_OPTIONS.find(u => u.value === order.urgency);
-                    const base   = CATEGORIES.find(c => c.value === order.category)?.base || 50;
-                    const sup    = urgOpt?.price || 0;
-                    const total  = (base + sup) * 1.05;
                     return (
                       <div key={order.id} className="history-card">
                         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'0.875rem', flexWrap:'wrap', gap:'0.5rem' }}>
                           <div style={{ display:'flex', alignItems:'center', gap:'0.6rem' }}>
                             <span className="order-id-badge">#{String(order.id).slice(-8).toUpperCase()}</span>
-                            <span className="status-pill completed">
-                              <span className="status-pill-dot" />Completed
+                            <span className={`status-pill ${getStatusKey(order.status)}`}>
+                              <span className="status-pill-dot" />{order.status}
                             </span>
                           </div>
                           <span style={{ fontSize:'0.78rem', color:'var(--text-muted)' }}>
@@ -1002,48 +1218,38 @@ export default function Dashboard() {
                         <div className="history-meta-grid">
                           <div className="history-meta-item">
                             <span className="history-meta-label">Pickup</span>
-                            <span className="history-meta-value">📍 {order.pickupLocation}</span>
+                            <span className="history-meta-value">{order.pickupLocation}</span>
                           </div>
                           <div className="history-meta-item">
                             <span className="history-meta-label">Dropoff</span>
-                            <span className="history-meta-value">🎯 {order.dropoffLocation}</span>
+                            <span className="history-meta-value">{order.dropoffLocation}</span>
                           </div>
                           <div className="history-meta-item">
                             <span className="history-meta-label">Courier</span>
-                            <span className="history-meta-value">👤 {order.riderName || '—'}</span>
+                            <span className="history-meta-value">{order.riderName || '—'}</span>
                           </div>
                           <div className="history-meta-item">
-                            <span className="history-meta-label">Amount</span>
-                            <span className="history-meta-value" style={{ color:'var(--primary)', fontWeight:800 }}>GHS {total.toFixed(2)}</span>
+                            <span className="history-meta-label">Priority</span>
+                            <span className="history-meta-value">{order.urgency || 'Standard'}</span>
                           </div>
                         </div>
 
                         <div className="order-actions">
-                          <button
-                            className="order-btn"
-                            onClick={() => { document.title = `Invoice_${order.id}`; window.print(); setTimeout(() => document.title = 'Run My Errand', 1200); }}
-                          >
-                            <Icon name="print" size={14} /> Download Invoice
-                          </button>
-                          <button
-                            className="order-btn"
-                            onClick={() => window.open(`mailto:${order.clientEmail}?subject=Invoice for ${order.id}&body=Please find your invoice for order ${order.id}.`)}
-                          >
-                            <Icon name="send" size={14} /> Email Invoice
-                          </button>
-                          <button
-                            className="order-btn primary"
-                            onClick={() => {
-                              setCategory(order.category);
-                              setPickup(order.pickupLocation);
-                              setDropoff(order.dropoffLocation);
-                              setDescription('');
-                              setCurrentStep(3);
-                              setActiveTab('book');
-                            }}
-                          >
-                            <Icon name="plus" size={14} /> Rebook
-                          </button>
+                          {order.status === 'Completed' && (
+                            <button
+                              className="order-btn primary"
+                              onClick={() => {
+                                setCategory(order.category);
+                                setPickup(order.pickupLocation);
+                                setDropoff(order.dropoffLocation);
+                                setDescription('');
+                                setCurrentStep(3);
+                                setActiveTab('book');
+                              }}
+                            >
+                              <Icon name="plus" size={14} /> Request again
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1055,6 +1261,101 @@ export default function Dashboard() {
 
         </main>
       </div>
+
+      {experienceOpen && (
+        <div
+          className="dash-experience-backdrop"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) closeExperienceModal();
+          }}
+        >
+          <section
+            className="dash-experience-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="experience-modal-title"
+          >
+            {experienceSubmitted ? (
+              <div className="dash-experience-success">
+                <div className="dash-experience-success-icon" aria-hidden="true">✓</div>
+                <h2 id="experience-modal-title">Experience submitted</h2>
+                <p>Thank you for sharing your experience with Run My Errand.</p>
+                <button type="button" className="btn btn-primary" onClick={closeExperienceModal} autoFocus>
+                  Done
+                </button>
+              </div>
+            ) : (
+              <>
+                <header className="dash-experience-header">
+                  <div>
+                    <span>Client feedback</span>
+                    <h2 id="experience-modal-title">Share your experience</h2>
+                  </div>
+                  <button type="button" className="dash-experience-close" onClick={closeExperienceModal} aria-label="Close">×</button>
+                </header>
+
+                <form className="dash-experience-form" onSubmit={handleExperienceSubmit}>
+                  <div className="dash-experience-fields">
+                    <label>
+                      <span>Name</span>
+                      <input name="name" value={experienceForm.name} onChange={handleExperienceChange} required maxLength={255} />
+                    </label>
+                    <label>
+                      <span>Location</span>
+                      <input name="location" value={experienceForm.location} onChange={handleExperienceChange} required maxLength={255} />
+                    </label>
+                    <label>
+                      <span>Email address</span>
+                      <input name="email" type="email" value={experienceForm.email} onChange={handleExperienceChange} required maxLength={255} />
+                    </label>
+                    <label>
+                      <span>Telephone or WhatsApp</span>
+                      <input name="phone" type="tel" value={experienceForm.phone} onChange={handleExperienceChange} required maxLength={100} />
+                    </label>
+                  </div>
+
+                  <fieldset className="dash-experience-rating">
+                    <legend>Your rating</legend>
+                    <div onMouseLeave={() => setExperienceHoverRating(0)}>
+                      {[1, 2, 3, 4, 5].map(rating => (
+                        <label key={rating} title={`${rating} ${rating === 1 ? 'star' : 'stars'}`}>
+                          <input
+                            type="radio"
+                            name="rating"
+                            value={rating}
+                            checked={Number(experienceForm.rating) === rating}
+                            onChange={handleExperienceChange}
+                            onMouseEnter={() => setExperienceHoverRating(rating)}
+                            required
+                          />
+                          <span className={Math.max(experienceHoverRating, Number(experienceForm.rating)) >= rating ? 'filled' : ''}>★</span>
+                        </label>
+                      ))}
+                      <small>{experienceForm.rating ? `${experienceForm.rating} out of 5` : 'Select a rating'}</small>
+                    </div>
+                  </fieldset>
+
+                  <label className="dash-experience-message">
+                    <span>Your experience</span>
+                    <textarea name="experience" value={experienceForm.experience} onChange={handleExperienceChange} rows={5} required maxLength={5000} />
+                  </label>
+
+                  <label className="dash-experience-permission">
+                    <input name="permission" type="checkbox" checked={experienceForm.permission} onChange={handleExperienceChange} required />
+                    <span>I give permission for Run My Errand to review this feedback for possible publication.</span>
+                  </label>
+
+                  {experienceStatus && <p className="dash-experience-error" role="alert">{experienceStatus}</p>}
+
+                  <button type="submit" className="btn btn-primary" disabled={experienceLoading}>
+                    {experienceLoading ? 'Submitting…' : 'Submit Experience'}
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

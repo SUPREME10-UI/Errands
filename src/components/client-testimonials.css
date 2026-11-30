@@ -1,0 +1,40 @@
+.client-testimonials-empty,
+.client-testimonials-status {
+  width: min(calc(100% - 2rem), 680px);
+  margin: 0 auto;
+  padding: 1.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.client-testimonials-empty-stars {
+  color: #cbd5e1;
+  font-size: 1.35rem;
+  letter-spacing: 0.2em;
+}
+
+.client-testimonials-empty h3 {
+  margin: 0.65rem 0 0;
+  color: var(--text-main);
+  font-size: 1.05rem;
+}
+
+.client-testimonials-empty p {
+  max-width: 500px;
+  margin: 0.5rem auto 0;
+  font-size: 0.85rem;
+  line-height: 1.65;
+}
+
+.client-testimonials-status {
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.86rem;
+}
+
+.client-testimonials-error {
+  color: var(--danger);
+}

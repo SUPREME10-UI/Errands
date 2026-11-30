@@ -1,4 +1,3 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
 
 export default function Footer() {
@@ -13,7 +12,7 @@ export default function Footer() {
               <span style={{ color: 'var(--accent)' }}>Errands Done Right</span>
             </div>
           </Link>
-          <p>Ghana's leading premium logistics and concierge errand network. Saving you precious time through professional, corporate-grade execution.</p>
+          <p>Making everyday tasks easier through dependable assistance, practical solutions and responsible service delivery. Your trusted partner in getting things done.</p>
           <div className="social-links">
             <a href="https://facebook.com/runmyerrand08" target="_blank" rel="noopener noreferrer" className="social-btn" aria-label="Facebook">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path></svg>
@@ -28,23 +27,13 @@ export default function Footer() {
         </div>
 
         <div className="footer-col">
-          <h3>Quick Links</h3>
-          <div className="footer-links">
-            <Link to="/">Home</Link>
-            <Link to="/services">Our Services</Link>
-            <Link to="/dashboard">Book an Errand</Link>
-            <Link to="/contact">Support Contact</Link>
-          </div>
-        </div>
-
-        <div className="footer-col">
           <h3>Our Services</h3>
           <div className="footer-links">
-            <Link to="/services">Personal & Corporate</Link>
-            <Link to="/services">Parcel Pickups</Link>
-            <Link to="/services">Bill Payments</Link>
-            <Link to="/services">House Management</Link>
-            <Link to="/services">Site Inspections</Link>
+            <Link to="/services">Personal Errands & Lifestyle Support</Link>
+            <Link to="/services#corporate-solutions">Corporate Solutions</Link>
+            <Link to="/services#diaspora-support">Diaspora Support</Link>
+            <Link to="/services#property-management">Property Management</Link>
+            <Link to="/services#how-it-works">How It Works</Link>
           </div>
         </div>
 
@@ -61,7 +50,7 @@ export default function Footer() {
             </div>
             <div className="contact-item">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-              <span>support@runmyerrand.com</span>
+              <a href="mailto:info@runmyerrandgh.com">info@runmyerrandgh.com</a>
             </div>
           </div>
         </div>
@@ -69,7 +58,7 @@ export default function Footer() {
 
       <div className="container footer-bottom">
         <p>&copy; {new Date().getFullYear()} Run My Errand (RME). All Rights Reserved.</p>
-        <div style={{ display: 'flex', gap: '1.5rem' }}>
+        <div style={{ display: 'flex', gap: '1rem' }}>
           <span style={{ color: 'var(--accent)', fontWeight: 600 }}>@runmyerrand08</span>
           <Link to="/privacy">Privacy Policy</Link>
           <Link to="/terms">Terms of Service</Link>

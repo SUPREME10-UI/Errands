@@ -1,14 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { 
   onAuthStateChanged, 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut 
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebaseConfig';
+import { auth } from '../firebaseConfig';
+import { endStaffAuditSession, startStaffAuditSession, touchStaffAuditSession } from '../lib/dbHelper';
+import { isDemoMode } from '../lib/runtimeMode';
 
 const AuthContext = createContext();
+const STAFF_SESSION_KEY = 'rme_staff_audit_session';
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -18,8 +20,7 @@ export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  const isDemoMode = !import.meta.env.VITE_FIREBASE_API_KEY || import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY') || import.meta.env.VITE_FIREBASE_API_KEY.includes('demo-api-key-safe-placeholder');
+  const sessionStartRef = useRef(null);
 
   useEffect(() => {
     if (isDemoMode) {
@@ -37,7 +38,10 @@ export function AuthProvider({ children }) {
       if (user) {
         setCurrentUser(user);
         try {
-          const res = await fetch(`/api/users/${user.uid}`);
+          const token = await user.getIdToken();
+          const res = await fetch(`/api/users/${user.uid}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
           if (res.ok) {
             const data = await res.json();
             setUserData(data);
@@ -58,8 +62,43 @@ export function AuthProvider({ children }) {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (!currentUser || !['employee', 'rider'].includes(userData?.role)) return;
+
+    let activeSession;
+    try {
+      activeSession = JSON.parse(sessionStorage.getItem(STAFF_SESSION_KEY) || 'null');
+    } catch (error) {
+      console.error('Unable to read the staff audit session:', error);
+    }
+    if (!activeSession || activeSession.uid !== currentUser.uid) {
+      const sessionId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `staff-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      activeSession = { uid: currentUser.uid, sessionId };
+      sessionStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(activeSession));
+    }
+
+    if (sessionStartRef.current?.sessionId !== activeSession.sessionId) {
+      const startPromise = startStaffAuditSession({ sessionId: activeSession.sessionId, user: currentUser, userData });
+      sessionStartRef.current = { sessionId: activeSession.sessionId, promise: startPromise };
+      startPromise.catch(error => {
+        console.error('Unable to record staff sign-in:', error);
+        if (sessionStartRef.current?.sessionId === activeSession.sessionId) {
+          sessionStartRef.current = null;
+        }
+      });
+    }
+    const heartbeatInterval = window.setInterval(() => {
+      touchStaffAuditSession(activeSession.sessionId).catch(error => {
+        console.error('Unable to update staff session activity:', error);
+      });
+    }, 60000);
+    return () => window.clearInterval(heartbeatInterval);
+  }, [currentUser, userData]);
+
   const login = (email, password) => {
-    if (isDemoMode || email.includes('demo.com')) {
+    if (isDemoMode) {
       const lower = email.toLowerCase();
       let role = 'user';
       let name = 'Demo User';
@@ -68,9 +107,13 @@ export function AuthProvider({ children }) {
       if (lower === 'admin@demo.com') {
         role = 'admin';
         name = 'Demo Administrator';
-      } else if (lower === 'employee@demo.com' || lower === 'rider@demo.com' || lower.includes('employee') || lower.includes('rider')) {
+      } else if (lower === 'rider@demo.com' || lower.includes('rider')) {
+        role = 'rider';
+        name = 'Kofi Mensah (Rider)';
+        phone = '+233 24 123 4567';
+      } else if (lower === 'employee@demo.com' || lower.includes('employee')) {
         role = 'employee';
-        name = 'Kofi Mensah (Courier)';
+        name = 'Front Desk Team';
         phone = '+233 24 123 4567';
       }
 
@@ -100,31 +143,44 @@ export function AuthProvider({ children }) {
 
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
     const user = userCredential.user;
+    const token = await user.getIdToken();
     
-    await fetch('/api/users', {
+    const response = await fetch('/api/users', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         uid: user.uid,
         email,
-        role: "user",
-        createdAt: new Date().toISOString(),
         ...additionalData
       })
     });
+    if (!response.ok) {
+      throw new Error('Unable to create your account profile. Please contact support.');
+    }
     
     return user;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const savedSession = JSON.parse(sessionStorage.getItem(STAFF_SESSION_KEY) || 'null');
+    if (savedSession?.uid === currentUser?.uid && ['employee', 'rider'].includes(userData?.role)) {
+      const pendingStart = sessionStartRef.current?.sessionId === savedSession.sessionId
+        ? sessionStartRef.current.promise
+        : Promise.resolve();
+      await pendingStart;
+      await endStaffAuditSession(savedSession.sessionId);
+      sessionStorage.removeItem(STAFF_SESSION_KEY);
+      sessionStartRef.current = null;
+    }
+
     if (isDemoMode || (currentUser && currentUser.uid.startsWith('demo-'))) {
       setCurrentUser(null);
       setUserData(null);
       localStorage.removeItem('demo_user');
       localStorage.removeItem('demo_user_data');
-      return Promise.resolve();
+      return;
     }
-    return signOut(auth);
+    await signOut(auth);
   };
 
   const value = {
@@ -138,7 +194,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 }

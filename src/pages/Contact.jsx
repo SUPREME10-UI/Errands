@@ -1,53 +1,173 @@
-import React, { useState } from 'react';
-import { collection, addDoc } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
-import "./contact.css";
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { isDemoMode } from '../lib/runtimeMode';
+import {
+  ArrowRight,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone
+} from 'lucide-react';
+import './contact.css';
+
+const initialFormData = {
+  name: '',
+  email: '',
+  phone: '',
+  country: '',
+  serviceCategory: '',
+  preferredDate: '',
+  location: '',
+  message: '',
+  preferredContact: '',
+  privacyConsent: false,
+  website: ''
+};
+
+const serviceCategories = [
+  'Personal Errands & Lifestyle Support',
+  'Corporate & Business Support',
+  'Property & House Management',
+  'Site Inspection & Project Support',
+  'Documentation & Compliance Assistance',
+  'Diaspora & International Client Support',
+  'Other'
+];
+
+const contactLinks = [
+  {
+    icon: Mail,
+    title: 'Email our team',
+    label: 'info@runmyerrandgh.com',
+    href: 'mailto:info@runmyerrandgh.com'
+  },
+  {
+    icon: Phone,
+    title: 'Call us',
+    label: '+233 591 355 179',
+    href: 'tel:+233591355179'
+  },
+  {
+    icon: MessageCircle,
+    title: 'Chat on WhatsApp',
+    label: '+233 504 979 620',
+    href: 'https://wa.me/233504979620',
+    external: true
+  }
+];
+
+function GlobeIllustration() {
+  return (
+    <div className="contact-globe-wrap" aria-hidden="true">
+      <div className="contact-globe">
+        <svg viewBox="0 0 360 360" role="presentation">
+          <defs>
+            <radialGradient id="rme-contact-globe-fill" cx="32%" cy="28%" r="78%">
+              <stop offset="0%" stopColor="#f8fcff" />
+              <stop offset="68%" stopColor="#e9f2fb" />
+              <stop offset="100%" stopColor="#d7e7f6" />
+            </radialGradient>
+            <radialGradient id="rme-contact-globe-shade" cx="50%" cy="45%" r="56%">
+              <stop offset="58%" stopColor="#0f2c59" stopOpacity="0" />
+              <stop offset="100%" stopColor="#0f2c59" stopOpacity="0.22" />
+            </radialGradient>
+            <clipPath id="rme-contact-globe-clip">
+              <circle cx="180" cy="180" r="166" />
+            </clipPath>
+          </defs>
+          <circle cx="180" cy="180" r="166" fill="url(#rme-contact-globe-fill)" />
+          <g clipPath="url(#rme-contact-globe-clip)">
+            <g className="contact-globe-map-belt">
+              <g>
+                <image
+                  href="/images/rme-dotted-world.svg"
+                  x="-8"
+                  y="84"
+                  width="376"
+                  height="190"
+                  preserveAspectRatio="xMidYMid meet"
+                  opacity="0.76"
+                />
+                <path className="contact-globe-route" d="M82 216c31-93 148-104 199-24" />
+                <circle className="contact-globe-pulse" cx="190" cy="189" r="7" />
+                <circle cx="190" cy="189" r="3.5" fill="#f2bc3c" />
+              </g>
+              <g transform="translate(376 0)">
+                <image
+                  href="/images/rme-dotted-world.svg"
+                  x="-8"
+                  y="84"
+                  width="376"
+                  height="190"
+                  preserveAspectRatio="xMidYMid meet"
+                  opacity="0.76"
+                />
+                <path className="contact-globe-route" d="M82 216c31-93 148-104 199-24" />
+                <circle className="contact-globe-pulse" cx="190" cy="189" r="7" />
+                <circle cx="190" cy="189" r="3.5" fill="#f2bc3c" />
+              </g>
+            </g>
+            <g className="contact-globe-graticule" fill="none">
+              <ellipse cx="180" cy="180" rx="162" ry="48" />
+              <ellipse cx="180" cy="180" rx="162" ry="100" />
+              <ellipse cx="180" cy="180" rx="55" ry="162" />
+              <ellipse cx="180" cy="180" rx="112" ry="162" />
+              <path d="M18 180h324M34 118c80 39 212 39 292 0M34 242c80-39 212-39 292 0" />
+            </g>
+            <circle cx="180" cy="180" r="166" fill="url(#rme-contact-globe-shade)" />
+          </g>
+          <circle className="contact-globe-outline" cx="180" cy="180" r="166" />
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 export default function Contact() {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    subject: '',
-    message: ''
-  });
+  const [searchParams] = useSearchParams();
+  const isQuoteRequest = searchParams.get('intent') === 'quote';
+  const [formData, setFormData] = useState(initialFormData);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!formData.name || !formData.email || !formData.subject || !formData.message) {
-      setStatus({ type: 'danger', message: 'Please fill in all required fields.' });
-      return;
-    }
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    setFormData(previous => ({
+      ...previous,
+      [name]: type === 'checkbox' ? checked : value
+    }));
+  };
 
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setLoading(true);
-    setStatus({ type: 'info', message: 'Submitting your support ticket...' });
+    setStatus(null);
 
-    const isDemo = !import.meta.env.VITE_FIREBASE_API_KEY || import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY');
-    if (isDemo) {
+    const submission = {
+      ...formData,
+      subject: isQuoteRequest ? `Quote request: ${formData.serviceCategory}` : formData.serviceCategory
+    };
+
+    if (isDemoMode) {
       try {
-        const msgs = JSON.parse(localStorage.getItem('demo_contact_messages') || '[]');
-        const newMsg = {
+        const messages = JSON.parse(localStorage.getItem('demo_contact_messages') || '[]');
+        const { website, ...storedFormData } = submission;
+        messages.push({
           id: `msg-${Date.now()}`,
-          ...formData,
+          ...storedFormData,
           status: 'unread',
           createdAt: new Date().toISOString()
-        };
-        msgs.push(newMsg);
-        localStorage.setItem('demo_contact_messages', JSON.stringify(msgs));
-
-        setStatus({ type: 'success', message: "Support ticket submitted! We'll reply within 60 mins." });
-        setFormData({
-          name: '',
-          email: '',
-          phone: '',
-          subject: '',
-          message: ''
         });
+        localStorage.setItem('demo_contact_messages', JSON.stringify(messages));
+        setStatus({
+          type: 'info',
+          message: `Demo mode: your ${isQuoteRequest ? 'quote request' : 'enquiry'} was saved in this browser only. No email was sent.`
+        });
+        setFormData(initialFormData);
       } catch (error) {
-        console.error("Error submitting contact message in demo mode:", error);
-        setStatus({ type: 'danger', message: 'Error submitting contact ticket. Please retry.' });
+        console.error('Error saving contact message in demo mode:', error);
+        setStatus({ type: 'danger', message: 'We could not save your enquiry. Please email us directly.' });
       } finally {
         setLoading(false);
       }
@@ -55,228 +175,194 @@ export default function Contact() {
     }
 
     try {
-      // Save directly to Firestore contactMessages collection
-      await addDoc(collection(db, "contactMessages"), {
-        ...formData,
-        status: 'unread',
-        createdAt: new Date().toISOString()
+      const response = await fetch('/api/contact-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(submission)
       });
+      const result = await response.json();
 
-      setStatus({ type: 'success', message: "Support ticket submitted! We'll reply within 60 mins." });
-      setFormData({
-        name: '',
-        email: '',
-        phone: '',
-        subject: '',
-        message: ''
+      if (!response.ok) {
+        throw new Error(result.error || 'Unable to send your enquiry.');
+      }
+
+      setStatus({
+        type: 'success',
+        message: isQuoteRequest
+          ? 'Thank you for requesting a quote. Our team will review your request and contact you using the details provided.'
+          : 'Thank you for contacting Run My Errand. Your enquiry has been received. Our team will review your request and contact you using the details provided.'
       });
+      setFormData(initialFormData);
     } catch (error) {
-      console.error("Error submitting contact message:", error);
-      setStatus({ type: 'danger', message: 'Error submitting contact ticket. Please retry.' });
+      console.error('Error submitting contact enquiry:', error);
+      setStatus({
+        type: 'danger',
+        message: `We could not send your ${isQuoteRequest ? 'quote request' : 'enquiry'}. Please email info@runmyerrandgh.com or try again.`
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.id.replace('contact-', '')]: e.target.value
-    });
-  };
-
   return (
-    <>
-      <section className="contact-hero glass-card">
-        <div className="container">
-          <h1>Contact Support</h1>
-          <p>Have questions regarding bulk corporate services, document clearance insurance, or custom logistical integrations? Our operations managers are here to assist.</p>
-        </div>
-      </section>
+    <section className="contact-page">
+      <div className="contact-container">
+        <motion.header
+          className="contact-intro"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, ease: [0.25, 0.1, 0.25, 1] }}
+        >
+          <h1>{isQuoteRequest ? 'Request a Quote' : 'Contact Support'}</h1>
+          <p>
+            {isQuoteRequest
+              ? 'Tell us what you need and our team will review the details and prepare a quotation.'
+              : 'Have questions regarding bulk corporate services, document clearance insurance, or custom logistical integrations? Our operations managers are here to assist.'}
+          </p>
+        </motion.header>
 
-      <section className="contact-section glass-card">
-        <div className="container contact-grid">
-          {/* Left Column: Direct channels and office info */}
-          <div>
-            <h2 style={{ fontSize: '1.5rem', color: 'var(--primary)', marginBottom: '1.5rem' }}>Direct Channels</h2>
+        <div className="contact-layout">
+          <motion.aside
+            className="contact-info"
+            initial={{ opacity: 0, x: -18 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.65, delay: 0.1, ease: [0.25, 0.1, 0.25, 1] }}
+          >
+            <div className="contact-info-heading">
+              <span className="contact-section-kicker">We’re here to help</span>
+              <h2>Get in touch</h2>
+              <p>Choose the channel that works best for you. Our team will help coordinate your next steps.</p>
+            </div>
 
-            <div className="channel-cards">
-              {/* WhatsApp card */}
-              <div className="card channel-card">
-                <div
-                  className="channel-icon whatsapp"
-                  onClick={() => window.open('https://wa.me/233591355179', '_blank')}
-                  style={{ cursor: 'pointer' }}
+            <div className="contact-links">
+              {contactLinks.map(({ icon: Icon, title, label, href, external }, index) => (
+                <motion.a
+                  className="contact-link-card"
+                  href={href}
+                  key={label}
+                  target={external ? '_blank' : undefined}
+                  rel={external ? 'noopener noreferrer' : undefined}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.2 + index * 0.08 }}
                 >
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.513 2.262 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.731-1.456L0 24zm6.59-4.846c1.6.95 3.188 1.449 4.825 1.451 5.436 0 9.86-4.37 9.864-9.799.002-2.63-1.023-5.101-2.885-6.966a9.9 9.9 0 0 0-6.98-2.878c-5.443 0-9.866 4.372-9.87 9.802-.001 1.772.474 3.504 1.378 5.027L1.912 21.8l4.735-1.646zm12.756-7.391c-.33-.164-1.94-.949-2.24-1.057-.3-.109-.52-.164-.74.164-.22.328-.85 1.057-1.04 1.275-.19.219-.38.246-.71.082-.33-.164-1.39-.508-2.65-1.621-.98-.868-1.64-1.942-1.83-2.27-.19-.328-.02-.505.15-.668.15-.148.33-.38.5-.57.17-.19.22-.328.33-.546.11-.219.06-.41-.03-.574-.09-.164-.74-1.764-1.01-2.42-.27-.648-.54-.56-.74-.571l-.63-.012c-.22 0-.58.082-.88.41-.3.328-1.15 1.12-1.15 2.732 0 1.612 1.19 3.167 1.35 3.386.17.218 2.34 3.535 5.67 4.957 2.77 1.18 3.33.95 4.51.84.8-.074 1.94-.787 2.22-1.51.27-.723.27-1.343.19-1.476-.08-.13-.3-.218-.63-.382z"></path>
-                  </svg>
-                </div>
-                <h4>WhatsApp Live</h4>
-                <p>Direct chat with operations managers</p>
-                <a href="https://wa.me/233591355179" target="_blank" rel="noopener noreferrer">+233 591 355 179</a>
-              </div>
-
-              {/* Email card */}
-              <div className="card channel-card">
-                <div className="channel-icon email">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
-                    <polyline points="22,6 12,13 2,6"></polyline>
-                  </svg>
-                </div>
-                <h4>Email Support</h4>
-                <p>Send institutional and bulk queries</p>
-                <a href="mailto:support@runmyerrand.com">support@runmyerrand.com</a>
-              </div>
+                  <span className="contact-link-icon"><Icon size={17} strokeWidth={1.8} /></span>
+                  <span className="contact-link-copy">
+                    <span>{title}</span>
+                    <strong>{label}</strong>
+                  </span>
+                </motion.a>
+              ))}
             </div>
 
-            <h2 style={{ fontSize: '1.25rem', color: 'var(--primary)', marginTop: '2rem', marginBottom: '1rem' }}>Airport Office Location</h2>
-            {/* Custom Accra road map vector */}
-            <div className="office-map-container" style={{ marginBottom: '2.5rem' }}>
-              <div className="map-street-grid"></div>
-              <svg className="office-map-svg" width="100%" height="100%">
-                <path d="M 0 60 L 500 60" stroke="rgba(0,82,255,0.12)" strokeWidth="20" fill="none" />
-                <path d="M 120 0 L 120 300" stroke="rgba(0,82,255,0.12)" strokeWidth="15" fill="none" />
-                <path d="M 380 0 L 380 300" stroke="rgba(0,82,255,0.12)" strokeWidth="15" fill="none" />
-              </svg>
+            <div className="contact-globe-stage">
+              <GlobeIllustration />
+              <div className="contact-globe-fade" />
+            </div>
+            <div className="contact-business-note">
+              <MapPin size={16} />
+              <span>On-the-ground support across Ghana</span>
+            </div>
+          </motion.aside>
 
-              {/* Pulsing Location Pin */}
-              <div className="map-location-marker">
-                <div className="marker-pulse"></div>
-                <div className="marker-label">RME HQ - Airport Residential Area</div>
-              </div>
+          <motion.div
+            id="contact-form"
+            className="contact-form-card"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+          >
+            <div className="contact-form-heading">
+              <span className="contact-section-kicker">{isQuoteRequest ? 'Tell us about your request' : 'We’ll get back to you'}</span>
+              <h2>{isQuoteRequest ? 'Request a Quote' : 'Send a message'}</h2>
+              <p>{isQuoteRequest
+                ? 'Share the details below so we can prepare a quotation.'
+                : 'Fill in a few details and our team will follow up.'}</p>
             </div>
 
-            <div className="hours-info-box">
-              <h3 style={{ fontSize: '1.05rem', marginBottom: '1rem', color: 'var(--primary)' }}>Operational Hours</h3>
-              <div className="hours-row">
-                <span>Monday - Friday</span>
-                <strong>8:00 AM - 6:00 PM</strong>
-              </div>
-              <div className="hours-row">
-                <span>Saturday</span>
-                <strong>9:00 AM - 4:00 PM</strong>
-              </div>
-              <div className="hours-row">
-                <span>Sunday & Holidays</span>
-                <span style={{ color: 'var(--danger)', fontWeight: 600 }}>Closed (Emergency Only)</span>
-              </div>
-            </div>
-          </div>
+            <div className="contact-form-divider" aria-hidden="true" />
 
-          {/* Right Column: Interactive ticket submission form */}
-          <div className="card contact-form-card" style={{ padding: '2.5rem', border: '1px solid var(--border-light)', boxShadow: '0 10px 25px rgba(0,0,0,0.05)', borderRadius: 12, background: 'var(--bg-surface)' }}>
-            <h2 style={{ fontSize: '1.75rem', color: 'var(--primary)', marginBottom: '0.5rem', fontWeight: 700 }}>Send a Message</h2>
-            <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', marginBottom: '2rem' }}>Fill out our direct inquiry ticket. Our response SLA is guaranteed within 60 minutes during business hours.</p>
-
-            <form onSubmit={handleSubmit}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="contact-name" style={{ fontWeight: 600 }}>Full Name <span style={{ color: 'var(--danger)' }}>*</span></label>
-                  <input
-                    className="form-input"
-                    id="contact-name"
-                    type="text"
-                    placeholder="E.g., Ama Ofori"
-                    required
-                    value={formData.name}
-                    onChange={handleChange}
-                    style={{ borderRadius: 8, padding: '0.8rem' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="contact-email" style={{ fontWeight: 600 }}>Email Address <span style={{ color: 'var(--danger)' }}>*</span></label>
-                  <input
-                    className="form-input"
-                    id="contact-email"
-                    type="email"
-                    placeholder="E.g., ama@company.com"
-                    required
-                    value={formData.email}
-                    onChange={handleChange}
-                    style={{ borderRadius: 8, padding: '0.8rem' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="contact-phone" style={{ fontWeight: 600 }}>Phone Number</label>
-                  <input
-                    className="form-input"
-                    id="contact-phone"
-                    type="tel"
-                    placeholder="E.g., +233 24 412 3456"
-                    value={formData.phone}
-                    onChange={handleChange}
-                    style={{ borderRadius: 8, padding: '0.8rem' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="contact-subject" style={{ fontWeight: 600 }}>Subject <span style={{ color: 'var(--danger)' }}>*</span></label>
-                  <input
-                    className="form-input"
-                    id="contact-subject"
-                    type="text"
-                    placeholder="E.g., Bulk Corporate Contract"
-                    required
-                    value={formData.subject}
-                    onChange={handleChange}
-                    style={{ borderRadius: 8, padding: '0.8rem' }}
-                  />
-                </div>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: '1.5rem' }}>
-                <label className="form-label" htmlFor="contact-message" style={{ fontWeight: 600 }}>Detail Message <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <textarea
-                  className="form-textarea"
-                  id="contact-message"
-                  rows={5}
-                  placeholder="Provide details. Include deadlines, locations, or any specific requirements..."
-                  required
-                  value={formData.message}
+            <form onSubmit={handleSubmit} className="contact-form">
+              <div className="contact-honeypot" aria-hidden="true">
+                <label htmlFor="contact-website">Leave this field empty</label>
+                <input
+                  id="contact-website"
+                  name="website"
+                  type="text"
+                  tabIndex="-1"
+                  autoComplete="off"
+                  value={formData.website}
                   onChange={handleChange}
-                  style={{ borderRadius: 8, padding: '0.8rem', resize: 'vertical' }}
                 />
               </div>
 
+              <div className="contact-fields-grid">
+                <div className="contact-field">
+                  <label htmlFor="contact-name">Full name <span>*</span></label>
+                  <input id="contact-name" name="name" type="text" required maxLength={255} autoComplete="name" placeholder="Your name" value={formData.name} onChange={handleChange} />
+                </div>
+                <div className="contact-field">
+                  <label htmlFor="contact-phone">Telephone / WhatsApp <span>*</span></label>
+                  <input id="contact-phone" name="phone" type="tel" required maxLength={100} autoComplete="tel" placeholder="+233 ..." value={formData.phone} onChange={handleChange} />
+                </div>
+                <div className="contact-field">
+                  <label htmlFor="contact-email">Email address <span>*</span></label>
+                  <input id="contact-email" name="email" type="email" required maxLength={255} autoComplete="email" placeholder="you@example.com" value={formData.email} onChange={handleChange} />
+                </div>
+                <div className="contact-field">
+                  <label htmlFor="contact-country">Country of residence <span>*</span></label>
+                  <input id="contact-country" name="country" type="text" required maxLength={255} autoComplete="country-name" placeholder="Country" value={formData.country} onChange={handleChange} />
+                </div>
+                <div className="contact-field">
+                  <label htmlFor="contact-service">Service category <span>*</span></label>
+                  <select id="contact-service" name="serviceCategory" required value={formData.serviceCategory} onChange={handleChange}>
+                    <option value="">Select a service</option>
+                    {serviceCategories.map(category => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </div>
+                <div className="contact-field">
+                  <label htmlFor="contact-date">Preferred service date <span className="contact-optional">(optional)</span></label>
+                  <input id="contact-date" name="preferredDate" type="date" value={formData.preferredDate} onChange={handleChange} />
+                </div>
+                <div className="contact-field contact-field-wide">
+                  <label htmlFor="contact-location">Location of assignment in Ghana <span>*</span></label>
+                  <input id="contact-location" name="location" type="text" required maxLength={1000} placeholder="City, area or address" value={formData.location} onChange={handleChange} />
+                </div>
+                <div className="contact-field contact-field-wide">
+                  <label htmlFor="contact-message">Description of request <span>*</span></label>
+                  <textarea id="contact-message" name="message" rows={4} required maxLength={5000} placeholder="Tell us what you need help with..." value={formData.message} onChange={handleChange} />
+                </div>
+                <div className="contact-field contact-field-wide">
+                  <label htmlFor="contact-preferred">Preferred contact method <span>*</span></label>
+                  <select id="contact-preferred" name="preferredContact" required value={formData.preferredContact} onChange={handleChange}>
+                    <option value="">Select a contact method</option>
+                    <option value="Email">Email</option>
+                    <option value="Telephone">Telephone</option>
+                    <option value="WhatsApp">WhatsApp</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="contact-consent" htmlFor="contact-consent">
+                <input id="contact-consent" name="privacyConsent" type="checkbox" required checked={formData.privacyConsent} onChange={handleChange} />
+                <span>I consent to the handling of my information as described in the <Link to="/privacy">Privacy Policy</Link>. <span aria-hidden="true">*</span></span>
+              </label>
+
               {status && (
-                <div
-                  className={`alert alert-${status.type}`}
-                  style={{
-                    padding: '0.8rem 1rem',
-                    borderRadius: 8,
-                    fontSize: '0.9rem',
-                    marginBottom: '1rem',
-                    background: status.type === 'success' ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
-                    color: status.type === 'success' ? 'var(--success)' : 'var(--danger)',
-                    border: `1px solid ${status.type === 'success' ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)'}`
-                  }}
-                >
+                <div className={`contact-status contact-status-${status.type}`} role="status" aria-live="polite">
                   {status.message}
                 </div>
               )}
 
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={loading}
-                style={{ width: '100%', padding: '1rem', fontSize: '1rem', fontWeight: 600, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.3s ease' }}
-              >
-                <span>{loading ? 'Submitting...' : 'Submit Inquiry Ticket'}</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="22" y1="2" x2="11" y2="13"></line>
-                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                </svg>
+              <button className="btn btn-primary contact-submit" type="submit" disabled={loading}>
+                <span>{loading ? 'Sending…' : isQuoteRequest ? 'Submit Quote Request' : 'Send Enquiry'}</span>
+                {!loading && <ArrowRight size={17} />}
               </button>
+              <p className="contact-form-footnote">Required fields are marked <span>*</span></p>
             </form>
-          </div>
+          </motion.div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

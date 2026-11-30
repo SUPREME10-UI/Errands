@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import authBg from '../assets/auth-bg.jpg';
 import './auth.css';
@@ -10,7 +10,12 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login, currentUser, userData } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
+  const requestedLocation = location.state?.from;
+  const returnTo = requestedLocation?.pathname?.startsWith('/') && !requestedLocation.pathname.startsWith('//')
+    ? `${requestedLocation.pathname}${requestedLocation.search || ''}${requestedLocation.hash || ''}`
+    : '/dashboard';
 
   useEffect(() => {
     if (currentUser && userData) {
@@ -18,11 +23,13 @@ export default function Login() {
         navigate('/admin', { replace: true });
       } else if (userData.role === 'employee') {
         navigate('/employee', { replace: true });
+      } else if (userData.role === 'rider') {
+        navigate('/rider', { replace: true });
       } else {
-        navigate('/dashboard', { replace: true });
+        navigate(returnTo, { replace: true });
       }
     }
-  }, [currentUser, userData, navigate]);
+  }, [currentUser, userData, navigate, returnTo]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -111,7 +118,15 @@ export default function Login() {
                 style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
                 onClick={() => { setEmail('employee@demo.com'); setPassword('courier123'); }}
               >
-                🚴 Employee
+                🛎️ Front Desk
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
+                onClick={() => { setEmail('rider@demo.com'); setPassword('rider123'); }}
+              >
+                🚴 Rider
               </button>
               <button
                 type="button"
@@ -126,7 +141,7 @@ export default function Login() {
         </form>
 
         <div className="auth-footer">
-          Don't have an account? <Link to="/signup">Sign Up</Link>
+          Don't have an account? <Link to="/signup" state={location.state}>Sign Up</Link>
         </div>
       </div>
     </div>

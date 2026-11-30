@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { getServices } from '../lib/dbHelper';
 
 const iconMap = {
@@ -52,7 +52,184 @@ const iconMap = {
   )
 };
 
+const detailedServices = [
+  {
+    title: 'Personal Errands & Lifestyle Support',
+    description: 'We help individuals manage everyday responsibilities through practical assistance and coordinated errands.',
+    items: [
+      'Personal shopping and grocery sourcing.',
+      'Parcel pickup and delivery.',
+      'Bill payment assistance.',
+      'Bank-related errands and follow-ups.',
+      'Collection and delivery of requested items.',
+      'Vendor sourcing and coordination.',
+      'Other agreed personal errands.'
+    ]
+  },
+  {
+    title: 'Corporate & Business Support',
+    description: 'We support businesses and professionals with practical administrative and operational tasks.',
+    items: [
+      'Corporate errands and administrative assistance.',
+      'Procurement and purchasing coordination.',
+      'Vendor sourcing and liaison.',
+      'Document collection and delivery.',
+      'Office-related errands.',
+      'Recurring and monthly business support arrangements.',
+      'Other agreed operational support services.'
+    ]
+  },
+  {
+    title: 'Property & House Management',
+    description: 'We help property owners coordinate property-related responsibilities, particularly when they are unavailable to attend personally.',
+    items: [
+      'Property inspections and condition checks.',
+      'Tenant communication and coordination.',
+      'Maintenance and repair coordination.',
+      'House management support.',
+      'Vendor and service-provider coordination.',
+      'Property-related errands and follow-ups.',
+      'Reporting on assigned property matters.'
+    ]
+  },
+  {
+    title: 'Site Inspection & Project Support',
+    description: 'We assist clients who need on-ground coordination and updates regarding assigned sites and projects.',
+    items: [
+      'Site visits and inspections.',
+      'Construction progress monitoring and reporting.',
+      'Coordination with contractors and service providers.',
+      'Follow-up on agreed project activities.',
+      'Photo and video updates where appropriate.',
+      'General site-related coordination.'
+    ],
+    note: "RME's role and scope of responsibility will be agreed with the client before work begins. Technical certification and professional engineering services are provided only by appropriately qualified professionals."
+  },
+  {
+    title: 'Documentation & Compliance Assistance',
+    description: 'We assist with administrative coordination and follow-up on documentation-related requirements.',
+    items: [
+      'Document collection and submission coordination.',
+      'Administrative follow-ups.',
+      'Application-related support.',
+      'Appointment and process coordination.',
+      'Collection and delivery of documents.',
+      'Other agreed documentation-related errands.'
+    ],
+    note: 'RME does not guarantee approval of applications or provide legal, immigration or regulatory certification services.'
+  },
+  {
+    title: 'Diaspora & International Client Support',
+    description: 'We understand that being outside Ghana does not remove your responsibilities at home. Our diaspora support services help clients abroad coordinate tasks and matters in Ghana.',
+    items: [
+      'Property inspections and coordination.',
+      'Shopping and sourcing of requested items.',
+      'Document collection and administrative follow-ups.',
+      'Vendor and service-provider coordination.',
+      'House and property oversight.',
+      'Site visits and project updates.',
+      'General on-ground assistance.'
+    ],
+    note: 'Our aim is to provide reliable communication and responsible coordination so that clients can manage important matters from wherever they are.'
+  }
+];
+
+const corporateServiceAreas = [
+  'Administrative and office support.',
+  'Procurement and purchasing coordination.',
+  'Vendor sourcing and liaison.',
+  'Document and parcel management.',
+  'Banking and payment-related errands.',
+  'Business-related collections and deliveries.',
+  'Property and facility coordination.',
+  'Recurring operational assistance.'
+];
+
+const corporateEngagements = [
+  'One-time assignments.',
+  'Scheduled errands.',
+  'Monthly support arrangements.',
+  'Recurring corporate service agreements.',
+  'Special projects and coordination assignments.'
+];
+
+const diasporaHelp = [
+  {
+    title: 'Property Matters',
+    description: 'Property inspections, tenant communication, maintenance coordination and house oversight.'
+  },
+  {
+    title: 'Shopping & Sourcing',
+    description: 'Finding requested items, coordinating purchases, packaging and delivery.'
+  },
+  {
+    title: 'Documentation',
+    description: 'Collection, submission coordination and administrative follow-ups.'
+  },
+  {
+    title: 'Site & Project Updates',
+    description: 'Site visits, progress updates and coordination with assigned service providers.'
+  },
+  {
+    title: 'General Errands',
+    description: 'Personal and business-related tasks requiring on-ground assistance.'
+  }
+];
+
+const propertySupport = [
+  'Property condition inspections.',
+  'Tenant communication and coordination.',
+  'Maintenance and repair follow-ups.',
+  'House management support.',
+  'Vendor and contractor coordination.',
+  'Site visits and progress reporting.',
+  'Property-related collections and errands.'
+];
+
+const serviceSteps = [
+  {
+    title: 'Tell Us What You Need',
+    description: 'Contact us through our website, telephone or WhatsApp and explain the task or service you require.'
+  },
+  {
+    title: 'We Review Your Request',
+    description: 'We assess the details, location, requirements and feasibility of the assignment.'
+  },
+  {
+    title: 'Receive Your Quotation',
+    description: 'We communicate the applicable service fee, expenses, timelines and terms before proceeding.'
+  },
+  {
+    title: 'Confirm the Assignment',
+    description: 'Once you approve the quotation and complete the agreed payment arrangements, we begin coordination.'
+  },
+  {
+    title: 'We Get to Work',
+    description: 'Our team or assigned service providers carry out the approved assignment.'
+  },
+  {
+    title: 'Receive an Update',
+    description: 'We provide agreed updates and confirmation of completion.'
+  }
+];
+
+function ServiceBulletList({ items }) {
+  return (
+    <div className="service-items-list">
+      {items.map((item) => (
+        <div key={item} className="service-item-bullet">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          {item}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Services() {
+  const location = useLocation();
   const [servicesList, setServicesList] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -70,17 +247,27 @@ export default function Services() {
     fetchServicesData();
   }, []);
 
+  useEffect(() => {
+    if (loading || !location.hash) return;
+    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+  }, [loading, location.hash]);
+
   return (
     <>
       <section className="services-hero">
         <div className="container">
           <h1>Our Professional Services</h1>
-          <p>Save hours of daily friction. Delegate corporate logistics, confidential documentation, home administration, and site inspect audits to our vetted concierge team.</p>
+          <p>From personal errands and corporate support to property coordination and on-ground assistance, RME helps make everyday responsibilities easier.</p>
         </div>
       </section>
 
-      <section className="services-section">
+      <section className="services-section" aria-label="Service catalogue">
         <div className="container">
+          <div className="section-header" style={{ marginBottom: '3rem' }}>
+            <span>Available Services</span>
+            <h2>Start a Conversation About Your Request</h2>
+            <p>Every request is reviewed for scope, location, availability and feasibility before it is confirmed.</p>
+          </div>
           {loading ? (
             <div style={{ textAlign: 'center', padding: '3rem' }}>
               <div className="splash-pulse" style={{ margin: '0 auto 1.5rem', width: '40px', height: '40px' }}></div>
@@ -97,30 +284,180 @@ export default function Services() {
                     <span className="service-badge">{service.badge}</span>
                   </div>
                   <h3>{service.title}</h3>
-                  <p className="service-desc">{service.desc}</p>
-                  <div className="service-items-list">
-                    {(service.bullets || []).map((bullet, bulletIdx) => (
-                      <div key={bulletIdx} className="service-item-bullet">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                          <polyline points="20 6 9 17 4 12"></polyline>
-                        </svg>
-                        {bullet}
-                      </div>
-                    ))}
-                  </div>
+                  <p className="service-desc">Contact us to discuss the scope, availability and quotation for this service.</p>
                   <div className="service-footer" style={{ justifyContent: 'flex-end' }}>
                     <Link 
-                      to={`/dashboard?service=${encodeURIComponent(service.title)}`} 
+                      to={`/dashboard?tab=book&service=${encodeURIComponent(service.title)}`}
                       className="btn btn-primary" 
                       style={{ padding: '0.5rem 1.2rem', fontSize: '0.8rem', width: '100%', textAlign: 'center' }}
                     >
-                      Book Errand
+                      Request a Service
                     </Link>
                   </div>
                 </div>
               ))}
             </div>
           )}
+        </div>
+      </section>
+
+      <section className="services-section">
+        <div className="container">
+          <div className="section-header">
+            <span>Our Core Services</span>
+            <h2>Practical Assistance for Everyday Responsibilities</h2>
+          </div>
+          <div className="services-grid">
+            {detailedServices.map((service) => (
+              <div key={service.title} className="card service-detail-card">
+                <h3>{service.title}</h3>
+                <p className="service-desc">{service.description}</p>
+                <ServiceBulletList items={service.items} />
+                {service.note && <p className="service-desc">{service.note}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="pricing-info" id="corporate-solutions">
+        <div className="container">
+          <div className="section-header">
+            <span>Corporate Solutions</span>
+            <h2>Business Support That Keeps You Moving.</h2>
+            <p style={{ marginBottom: '1rem' }}>RME provides flexible support solutions for businesses, institutions, entrepreneurs and professionals who require dependable assistance beyond their regular workforce.</p>
+            <p style={{ marginBottom: '1rem' }}>We understand that operational efficiency involves more than the main activities of a business. It also depends on the smaller tasks, follow-ups and coordination that keep things moving.</p>
+            <p>Our corporate support services can be arranged as individual assignments or recurring service agreements.</p>
+          </div>
+
+          <div className="services-grid">
+            <div className="card service-detail-card">
+              <h3>Corporate Service Areas</h3>
+              <ServiceBulletList items={corporateServiceAreas} />
+            </div>
+            <div className="card service-detail-card">
+              <h3>Flexible Engagement</h3>
+              <p className="service-desc">Depending on your requirements, RME can discuss:</p>
+              <ServiceBulletList items={corporateEngagements} />
+            </div>
+          </div>
+
+          <div className="section-header" style={{ margin: '3rem auto 0' }}>
+            <h2>Corporate Enquiries</h2>
+            <p>We welcome enquiries from businesses and organisations interested in engaging RME for ongoing or project-based support.</p>
+            <Link to="/contact" className="btn btn-primary" style={{ marginTop: '1.5rem' }}>Request a Corporate Consultation</Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="services-section" id="diaspora-support">
+        <div className="container">
+          <div className="section-header">
+            <span>Diaspora Support</span>
+            <h2>Your Trusted On-Ground Support in Ghana.</h2>
+            <p style={{ marginBottom: '1rem' }}>Living abroad should not mean being disconnected from important responsibilities at home.</p>
+            <p style={{ marginBottom: '1rem' }}>RME provides on-ground assistance and coordination for individuals and families who need support managing matters in Ghana.</p>
+            <p>Whether you are in the United Kingdom, United States, Europe or elsewhere, we help coordinate agreed tasks and provide updates to keep you informed.</p>
+          </div>
+
+          <h3 style={{ textAlign: 'center', marginBottom: '2rem' }}>What We Can Help With</h3>
+          <div className="services-grid">
+            {diasporaHelp.map((item) => (
+              <div key={item.title} className="card service-detail-card">
+                <h3>{item.title}</h3>
+                <p className="service-desc">{item.description}</p>
+              </div>
+            ))}
+          </div>
+
+          <h3 style={{ textAlign: 'center', margin: '4rem 0 2rem' }}>How It Works</h3>
+          <div className="services-grid">
+            {serviceSteps.slice(0, 5).map((step, index) => (
+              <div key={step.title} className="card service-detail-card">
+                <span className="service-badge" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>Step {index + 1}</span>
+                <h3>{step.title}</h3>
+                <p className="service-desc">{step.description}</p>
+              </div>
+            ))}
+          </div>
+
+          <p className="section-header" style={{ margin: '2rem auto 0' }}>Every assignment is subject to feasibility, availability, agreed scope and applicable requirements.</p>
+          <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+            <Link to="/contact" className="btn btn-primary">Get Assistance in Ghana</Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="pricing-info" id="property-management">
+        <div className="container">
+          <div className="section-header">
+            <span>Property Management</span>
+            <h2>Responsible Coordination for Your Property.</h2>
+            <p style={{ marginBottom: '1rem' }}>Managing property requires time, attention and dependable communication.</p>
+            <p>RME provides property management support and coordination services for owners who need assistance overseeing assigned property-related matters.</p>
+          </div>
+
+          <div className="card service-detail-card" style={{ maxWidth: '780px', margin: '0 auto' }}>
+            <h3>Our Property Support Services</h3>
+            <ServiceBulletList items={propertySupport} />
+          </div>
+
+          <div className="section-header" style={{ margin: '3rem auto 0' }}>
+            <h2>Property Owners</h2>
+            <p style={{ marginBottom: '1rem' }}>We work within the responsibilities agreed with each property owner and provide updates on assigned matters.</p>
+            <p>Whether you are based in Ghana or abroad, RME can discuss a suitable arrangement for your property support requirements.</p>
+            <Link to="/contact" className="btn btn-primary" style={{ marginTop: '1.5rem' }}>Discuss Property Support</Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="services-section" id="how-it-works">
+        <div className="container">
+          <div className="section-header">
+            <span>How It Works</span>
+            <h2>Getting Things Done Should Be Simple.</h2>
+          </div>
+          <div className="services-grid">
+            {serviceSteps.map((step, index) => (
+              <div key={step.title} className="card service-detail-card">
+                <span className="service-badge" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>Step {index + 1}</span>
+                <h3>{step.title}</h3>
+                <p className="service-desc">{step.description}</p>
+              </div>
+            ))}
+          </div>
+          <p className="section-header" style={{ margin: '3rem auto 0' }}>Clear communication. Responsible coordination. Errands done right.</p>
+        </div>
+      </section>
+
+      <section className="pricing-info" id="pricing">
+        <div className="container">
+          <div className="section-header">
+            <span>Pricing</span>
+            <h2>Transparent Pricing. Clear Expectations.</h2>
+            <p style={{ marginBottom: '1rem' }}>Every assignment is different. The cost of a service may depend on its nature, location, urgency, duration, resources required and level of coordination involved.</p>
+            <p>RME provides quotations based on the details of each request.</p>
+          </div>
+
+          <div className="card service-detail-card" style={{ maxWidth: '780px', margin: '0 auto' }}>
+            <h3>What Your Quotation May Include</h3>
+            <ServiceBulletList items={[
+              'Service or coordination fee.',
+              'Transportation and logistics.',
+              'Third-party purchases or expenses.',
+              'Additional labour or service-provider costs.',
+              'Other agreed assignment-related expenses.'
+            ]} />
+          </div>
+
+          <p className="section-header" style={{ margin: '2rem auto 0' }}>
+            Any additional expenses outside the approved quotation should be communicated and authorised by the client before they are incurred, except where an agreed emergency arrangement applies.
+          </p>
+          <div className="section-header" style={{ margin: '2rem auto 0' }}>
+            <h2>Request a Quotation</h2>
+            <p>Tell us what you need, and we will review your request and provide the applicable quotation.</p>
+            <Link to="/contact?intent=quote#contact-form" className="btn btn-primary" style={{ marginTop: '1.5rem' }}>Request a Quote</Link>
+          </div>
         </div>
       </section>
     </>

@@ -1,20 +1,38 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
+import './policy.css';
 
 export default function Terms() {
   return (
-    <>
-      <section className="policy-hero">
+    <div className="policy-page">
+      <header className="policy-hero">
         <div className="container">
-          <span className="policy-badge">Legal</span>
+          <span className="policy-badge">Service agreement</span>
           <h1>Terms of Service</h1>
           <p>Last updated: May 2026 &nbsp;|&nbsp; Effective: May 2026</p>
         </div>
-      </section>
+      </header>
+
+      <div className="policy-layout">
+        <nav className="policy-toc" aria-label="Terms of service sections">
+          <h2>On this page</h2>
+          <a href="#terms-services">About our services</a>
+          <a href="#terms-eligibility">Eligibility</a>
+          <a href="#terms-booking">Booking &amp; confirmation</a>
+          <a href="#terms-payment">Pricing &amp; payment</a>
+          <a href="#terms-cancellations">Cancellations &amp; refunds</a>
+          <a href="#terms-responsibilities">Client responsibilities</a>
+          <a href="#terms-prohibited">Prohibited uses</a>
+          <a href="#terms-liability">Liability &amp; limitations</a>
+          <a href="#terms-confidentiality">Confidentiality</a>
+          <a href="#terms-property">Intellectual property</a>
+          <a href="#terms-disputes">Governing law &amp; disputes</a>
+          <a href="#terms-amendments">Changes to these terms</a>
+          <a href="#terms-contact">Contact us</a>
+        </nav>
 
       <main className="policy-content">
         <div className="policy-section">
-          <p>Welcome to Run My Errand ("RME", "we", "us", or "our"). These Terms of Service ("Terms") govern your access to and use of our website at <strong>runmyerrand.com</strong> and all errand, logistics, and concierge services we provide.</p>
+          <p>Welcome to Run My Errand ("RME", "we", "us", or "our"). These Terms of Service ("Terms") govern your access to and use of our website at <strong>runmyerrandgh.com</strong> and all errand, logistics, and service coordination we provide.</p>
           <div className="highlight-box">
             By placing a booking or using any of our services, you confirm that you have read, understood, and agree to be bound by these Terms. If you do not agree, please do not use our services.
           </div>
@@ -23,7 +41,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>1. About Our Services</h2>
+          <h2 id="terms-services">1. About Our Services</h2>
           <p>Run My Errand is a professional errand and concierge service operating in Accra, Ghana. Our services include but are not limited to:</p>
           <ul>
             <li>Personal and Corporate Errands</li>
@@ -40,7 +58,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>2. Eligibility</h2>
+          <h2 id="terms-eligibility">2. Eligibility</h2>
           <p>To use our services, you must:</p>
           <ul>
             <li>Be at least 18 years of age, or have the consent of a parent or legal guardian.</li>
@@ -52,7 +70,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>3. Booking & Confirmation</h2>
+          <h2 id="terms-booking">3. Booking & Confirmation</h2>
           <p>All errand bookings are subject to the following:</p>
           <ul>
             <li>Bookings are accepted pending review and availability of our agents.</li>
@@ -66,7 +84,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>4. Pricing & Payment</h2>
+          <h2 id="terms-payment">4. Pricing & Payment</h2>
           <ul>
             <li>Service fees are quoted per errand based on complexity, distance, time, and service type.</li>
             <li>Quoted prices are estimates unless confirmed in writing by our team.</li>
@@ -80,7 +98,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>5. Cancellations & Refunds</h2>
+          <h2 id="terms-cancellations">5. Cancellations & Refunds</h2>
           <ul>
             <li>Cancellations made more than <strong>2 hours before</strong> a scheduled errand will incur no charge.</li>
             <li>Cancellations made within 2 hours of the scheduled time may be subject to a cancellation fee of up to 50% of the agreed service fee.</li>
@@ -92,7 +110,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>6. Client Responsibilities</h2>
+          <h2 id="terms-responsibilities">6. Client Responsibilities</h2>
           <p>As a client, you agree to:</p>
           <ul>
             <li>Provide clear, accurate instructions for each errand or task.</li>
@@ -106,7 +124,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>7. Prohibited Uses</h2>
+          <h2 id="terms-prohibited">7. Prohibited Uses</h2>
           <p>You must not use our services to:</p>
           <ul>
             <li>Transport, deliver, or handle illegal, controlled, or hazardous items.</li>
@@ -121,7 +139,7 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>8. Liability & Limitations</h2>
+          <h2 id="terms-liability">8. Liability & Limitations</h2>
           <p>Run My Errand takes every care in executing your errands. However:</p>
           <ul>
             <li>We are not liable for delays caused by traffic, government institutions, third parties, or circumstances beyond our control (force majeure).</li>
@@ -134,45 +152,46 @@ export default function Terms() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>9. Confidentiality</h2>
+          <h2 id="terms-confidentiality">9. Confidentiality</h2>
           <p>Our agents operate under strict confidentiality agreements. Any information shared with us during the course of an errand — including addresses, personal documents, financial information, or business details — will not be disclosed to third parties. See our <Link to="/privacy" style={{ color: 'var(--accent)', fontWeight: 600 }}>Privacy Policy</Link> for more details.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>10. Intellectual Property</h2>
+          <h2 id="terms-property">10. Intellectual Property</h2>
           <p>All content on this website — including logos, text, graphics, and design — is the property of Run My Errand and is protected by applicable intellectual property laws. You may not copy, reproduce, or distribute any content from our website without our prior written consent.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>11. Governing Law & Disputes</h2>
+          <h2 id="terms-disputes">11. Governing Law & Disputes</h2>
           <p>These Terms are governed by and construed in accordance with the laws of the <strong>Republic of Ghana</strong>. Any dispute arising out of or in connection with these Terms shall first be resolved through good-faith negotiation. If unresolved within 30 days, disputes shall be referred to arbitration or the appropriate Ghanaian courts.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>12. Amendments to These Terms</h2>
+          <h2 id="terms-amendments">12. Amendments to These Terms</h2>
           <p>We reserve the right to update or modify these Terms at any time. When changes are made, we will update the "Last Updated" date at the top of this page. Your continued use of our services after any changes constitutes your acceptance of the revised Terms. We encourage you to review this page periodically.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>13. Contact Us</h2>
+          <h2 id="terms-contact">13. Contact Us</h2>
           <p>If you have any questions or concerns about these Terms of Service, please reach out to us:</p>
           <div className="policy-contact-box">
             <p><strong>Run My Errand (RME)</strong></p>
-            <p>📧 Email: <a href="mailto:support@runmyerrand.com">support@runmyerrand.com</a></p>
+            <p>Email: <a href="mailto:info@runmyerrandgh.com">info@runmyerrandgh.com</a></p>
             <p>📞 Phone: <a href="tel:+233591355179">+233 591 355 179</a> &nbsp;|&nbsp; <a href="tel:+233504979620">+233 504 979 620</a></p>
-            <p>📍 Location: Accra, Ghana</p>
+            <p>Location: Ghana</p>
             <p>🐦 Social: <a href="https://twitter.com/runmyerrand08" target="_blank" rel="noopener noreferrer">@runmyerrand08</a></p>
           </div>
         </div>
       </main>
-    </>
+      </div>
+    </div>
   );
 }

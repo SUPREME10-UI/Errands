@@ -1,31 +1,62 @@
-import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import ClientTestimonials from '../components/ClientTestimonials';
 
 export default function Home() {
-  const [activeFaq, setActiveFaq] = useState(null);
-
-  const faqData = [
+  const coreServices = [
     {
-      question: "What geographical areas do you cover?",
-      answer: "Currently, our primary courier coverage zone includes the entire Greater Accra Metropolitan Area (including East Legon, Airport Residential, Cantonments, Dzorwulu, Tema, Spintex, Oyarifa, and surrounding areas). For Site Inspection Updates, we also cover Kumasi and Koforidua."
+      title: 'Personal Errands & Lifestyle Support',
+      description: 'We assist with everyday tasks, shopping, collections, deliveries and personal requests, giving you more time to focus on what matters.',
+      icon: <><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 8h10M7 12h6"></path></>
     },
     {
-      question: "Are my packages and deliveries insured?",
-      answer: "Yes. Every RME order is backed by premium logistical insurance up to GHS 10,000 for valuables and documents. All deliveries are handled with dedicated safety checks, strict dual-signature validation, and real-time tracking updates."
+      title: 'Corporate & Business Support',
+      description: 'We provide administrative assistance, procurement coordination, vendor liaison and recurring operational support for businesses.',
+      icon: <><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></>
     },
     {
-      question: "How quickly are Urgent and Express errands handled?",
-      answer: "Express errands are dispatched immediately with dedicated direct couriers (no multi-stops) and are guaranteed to be completed within 60-90 minutes. Urgent errands are completed within 3 hours. Standard errands are processed within 1 business day."
+      title: 'Property & House Management',
+      description: 'We help property owners coordinate inspections, maintenance, tenant communication and other property-related responsibilities.',
+      icon: <><path d="m3 10 9-7 9 7"></path><path d="M5 9v12h14V9M9 21v-8h6v8"></path></>
+    },
+    {
+      title: 'Site Inspection & Project Support',
+      description: 'We coordinate site visits, progress checks, construction-related supervision support and reporting.',
+      icon: <><path d="M3 3v18h18"></path><path d="m19 9-5 5-4-4-5 5"></path></>
+    },
+    {
+      title: 'Documentation & Compliance Assistance',
+      description: 'We assist with document collection, administrative follow-ups and coordination of documentation-related processes.',
+      icon: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h8"></path></>
+    },
+    {
+      title: 'Diaspora & International Client Support',
+      description: 'We provide on-ground assistance in Ghana for clients abroad who need trusted people to coordinate tasks and responsibilities on their behalf.',
+      icon: <><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"></path></>
     }
   ];
 
-  const toggleFaq = (index) => {
-    if (activeFaq === index) {
-      setActiveFaq(null);
-    } else {
-      setActiveFaq(index);
+  const reasons = [
+    {
+      title: 'Dependability',
+      description: 'We understand the importance of completing assigned tasks responsibly and communicating clearly.'
+    },
+    {
+      title: 'Convenience',
+      description: 'We help reduce the burden of everyday responsibilities and make it easier to get things done.'
+    },
+    {
+      title: 'Accountability',
+      description: 'We value transparency, proper coordination and communication throughout service delivery.'
+    },
+    {
+      title: 'Flexible Support',
+      description: 'We work with individuals, families, professionals and businesses with different service requirements.'
+    },
+    {
+      title: 'Local Presence, Wider Reach',
+      description: 'Our operations are based in Ghana, allowing us to assist clients locally and internationally.'
     }
-  };
+  ];
 
   return (
     <>
@@ -34,36 +65,30 @@ export default function Home() {
         <div className="hero-bg-accent"></div>
         <div className="container hero-grid">
           <div className="hero-content">
-            <div className="hero-tag">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              Reliable Logistics Partner
-            </div>
-            <h1 className="hero-headline">Need Help With Your <span>To-Do List?</span></h1>
-            <p className="hero-subheadline">“Relax, we’ve got it covered.” We manage your personal, corporate, shopping, and logistic tasks with absolute trust and efficiency.</p>
+            <h1 className="hero-headline">Your Trusted Partner in Getting Things Done.</h1>
+            <p className="hero-subheadline">Whether you're in Ghana or abroad, Run My Errand makes it easier to manage everyday tasks, coordinate important services and oversee responsibilities in Ghana. We bring convenience, dependable assistance and peace of mind to individuals, families and businesses.</p>
             <div className="hero-cta">
-              <Link to="/dashboard" className="btn btn-primary">
-                Book an Errand
+              <Link to="/dashboard?tab=book" className="btn btn-primary">
+                Request a Service
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                   <polyline points="12 5 19 12 12 19"></polyline>
                 </svg>
               </Link>
-              <Link to="/contact" className="btn btn-secondary">Contact Us</Link>
+              <Link to="/services" className="btn btn-secondary">Explore Our Services</Link>
             </div>
             <div className="hero-trust-metrics">
               <div className="hero-metric">
-                <h4>15k+</h4>
-                <p>Errands Completed</p>
+                <h4>In Ghana</h4>
+                <p>Local assistance</p>
               </div>
               <div className="hero-metric">
-                <h4>99.4%</h4>
-                <p>On-Time Rate</p>
+                <h4>Abroad?</h4>
+                <p>Diaspora support</p>
               </div>
               <div className="hero-metric">
-                <h4>25+</h4>
-                <p>Active Riders</p>
+                <h4>Flexible</h4>
+                <p>Personal & business</p>
               </div>
             </div>
           </div>
@@ -116,8 +141,8 @@ export default function Home() {
                 </svg>
               </div>
               <div className="floating-info">
-                <span>Parcel Assigned</span>
-                <span>Rider Kofi is en route</span>
+                <span>Personal Errands</span>
+                <span>Shopping, pickup and delivery</span>
               </div>
             </div>
 
@@ -129,8 +154,8 @@ export default function Home() {
                 </svg>
               </div>
               <div className="floating-info">
-                <span>Shopping Complete</span>
-                <span>Delivered 4 mins ago</span>
+                <span>Business Support</span>
+                <span>Coordination for daily operations</span>
               </div>
             </div>
 
@@ -142,89 +167,45 @@ export default function Home() {
                 </svg>
               </div>
               <div className="floating-info">
-                <span>House Management</span>
-                <span>Inspection report ready</span>
+                <span>Property Support</span>
+                <span>On-ground assistance in Ghana</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Trusted Partners */}
-      <section className="trusted">
-        <div className="container">
-          <p className="trusted-title">Trusted By Corporate Businesses & Individuals</p>
-          <div className="trusted-logos">
-            <div className="trusted-logo">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <circle cx="12" cy="12" r="10"></circle>
-                <path d="M8 12h8"></path>
-              </svg>
-              Melcom Group
-            </div>
-            <div className="trusted-logo">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
-              </svg>
-              GRA Ventures
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Service Highlights */}
+      {/* Core Services */}
       <section className="features">
         <div className="container">
           <div className="section-header">
-            <span>What We Do</span>
-            <h2>Premium Services Designed Around Your Daily Needs</h2>
-            <p>Whether you require secure financial logistics, professional shopping assistance, or property inspection updates, we handle it with maximum care.</p>
+            <h2>Practical Support for Everyday Responsibilities</h2>
+            <p>From personal errands to business and on-ground coordination, we make it easier to get things done.</p>
           </div>
 
           <div className="features-grid">
-            {/* Feature Card 1 */}
-            <div className="card feature-card">
-              <div className="feature-icon-wrapper">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="1" y="3" width="15" height="13" rx="2" ry="2"></rect>
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
-                  <circle cx="5.5" cy="18.5" r="2.5"></circle>
-                  <circle cx="18.5" cy="18.5" r="2.5"></circle>
-                </svg>
+            {coreServices.map((service) => (
+              <div key={service.title} className="card feature-card">
+                <div className="feature-icon-wrapper">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    {service.icon}
+                  </svg>
+                </div>
+                <h3>{service.title}</h3>
+                <p>{service.description}</p>
+                <Link to="/services" className="feature-link">
+                  Learn more
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                </Link>
               </div>
-              <h3>Parcel Pickup & Delivery</h3>
-              <p>Instant pick-ups and deliveries of crucial documents, shopping bundles, and fragile parcels across the city.</p>
-              <Link to="/services" className="feature-link">
-                Learn more 
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                  <polyline points="12 5 19 12 12 19"></polyline>
-                </svg>
-              </Link>
-            </div>
-
-            {/* Feature Card 2 */}
-            <div className="card feature-card">
-              <div className="feature-icon-wrapper">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                  <polyline points="9 22 9 12 15 12 15 22"></polyline>
-                </svg>
-              </div>
-              <h3>House Management</h3>
-              <p>Supervise property maintenance projects, utility meter checks, key collections, and domestic management duties.</p>
-              <Link to="/services" className="feature-link">
-                Learn more 
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                  <polyline points="12 5 19 12 12 19"></polyline>
-                </svg>
-              </Link>
-            </div>
+            ))}
           </div>
           
           <div style={{ textAlign: 'center', marginTop: '3.5rem' }}>
-            <Link to="/services" className="btn btn-secondary">View All 8 Core Services</Link>
+            <Link to="/services" className="btn btn-secondary">View All Services</Link>
           </div>
         </div>
       </section>
@@ -241,8 +222,8 @@ export default function Home() {
               <circle cx="200" cy="100" r="15" fill="#E2E8F0" />
               <rect x="220" y="130" width="20" height="35" rx="3" fill="#10B981" />
               <line x1="150" y1="230" x2="250" y2="230" stroke="#0F2C59" strokeWidth="4" strokeLinecap="round" />
-              <text x="200" y="275" fill="#0F2C59" fontFamily="Poppins" fontWeight="700" fontSize="16" textAnchor="middle">Reliable & Accountable</text>
-              <text x="200" y="295" fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle">Accra's Trusted Concierge Agency</text>
+              <text x="200" y="275" fill="#0F2C59" fontFamily="Poppins" fontWeight="700" fontSize="16" textAnchor="middle">Convenience & Confidence</text>
+              <text x="200" y="295" fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle">Support for Life and Business</text>
               <defs>
                 <linearGradient id="flyerGrad" x1="0" y1="0" x2="400" y2="340" gradientUnits="userSpaceOnUse">
                   <stop stopColor="#ffffff" />
@@ -251,85 +232,53 @@ export default function Home() {
               </defs>
             </svg>
             <div className="why-us-badge">
-              <span>99.8%</span>
-              <span>Trust Rating</span>
+              <span>Ghana</span>
+              <span>Local Presence</span>
             </div>
           </div>
 
           <div className="why-us-content">
             <div className="section-header" style={{ textAlign: 'left', marginBottom: '2.5rem' }}>
-              <span>Why RME</span>
-              <h2>Corporate Reliability In Logistics</h2>
-              <p>We are not just a simple delivery service. We are a premier concierge firm focused on saving you valuable hours.</p>
+              <h2>Why Choose RME?</h2>
+              <p>Dependable, convenient and accountable assistance for individuals, families and businesses.</p>
             </div>
 
             <div className="why-us-list">
-              {/* Item 1 */}
-              <div className="why-us-item">
-                <div className="why-us-check">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
+              {reasons.map((reason) => (
+                <div key={reason.title} className="why-us-item">
+                  <div className="why-us-check">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </div>
+                  <div className="why-us-info">
+                    <h3>{reason.title}</h3>
+                    <p>{reason.description}</p>
+                  </div>
                 </div>
-                <div className="why-us-info">
-                  <h3>Vetted Professional Riders</h3>
-                  <p>Every single courier on our team is carefully background-checked, insured, and thoroughly trained to handle confidential materials and sensitive deliveries.</p>
-                </div>
-              </div>
-              
-              {/* Item 2 */}
-              <div className="why-us-item">
-                <div className="why-us-check">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                </div>
-                <div className="why-us-info">
-                  <h3>Live Status Synchronization</h3>
-                  <p>Track your errand's exact step (from submission to final delivery signature) directly on our custom real-time customer booking dashboard.</p>
-                </div>
-              </div>
-
-              {/* Item 3 */}
-              <div className="why-us-item">
-                <div className="why-us-check">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                </div>
-                <div className="why-us-info">
-                  <h3>Transparent Cost Estimation</h3>
-                  <p>Zero hidden fees. Our custom booking wizard calculates the route distance and urgency rate and details the breakdown instantly.</p>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
         </div>
       </section>
 
-      {/* FAQ Section */}
-      <section className="faq">
+      <section className="trusted" id="testimonials">
+        <div className="container">
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <h2>What Our Clients Say</h2>
+            <p>We value the confidence clients place in us.</p>
+            <ClientTestimonials />
+          </div>
+        </div>
+      </section>
+
+      {/* Closing Call to Action */}
+      <section className="app-preview">
         <div className="container">
           <div className="section-header">
-            <span>FAQ</span>
-            <h2>Frequently Answered Queries</h2>
-            <p>Quick answers regarding our operational zones, insurance guarantees, and custom packages.</p>
-          </div>
-
-          <div className="faq-list">
-            {faqData.map((faq, index) => (
-              <div key={index} className={`faq-item ${activeFaq === index ? 'active' : ''}`}>
-                <div className="faq-question" onClick={() => toggleFaq(index)} style={{ cursor: 'pointer' }}>
-                  {faq.question}
-                  <svg className="faq-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <polyline points="6 9 12 15 18 9"></polyline>
-                  </svg>
-                </div>
-                <div className="faq-answer">
-                  {faq.answer}
-                </div>
-              </div>
-            ))}
+            <h2>Let Us Help You Get It Done.</h2>
+            <p>Your time matters. Your responsibilities matter. And the way they are handled matters. Tell us what you need, and let's discuss how RME can assist.</p>
+            <Link to="/contact" className="btn btn-primary" style={{ marginTop: '2rem' }}>Contact Run My Errand</Link>
           </div>
         </div>
       </section>

@@ -1,29 +1,45 @@
-import React from 'react';
+import './policy.css';
 
 export default function Privacy() {
   return (
-    <>
-      <section className="policy-hero">
+    <div className="policy-page">
+      <header className="policy-hero">
         <div className="container">
-          <span className="policy-badge">Legal</span>
+          <span className="policy-badge">Privacy &amp; data</span>
           <h1>Privacy Policy</h1>
-          <p>Last updated: May 2026 &nbsp;|&nbsp; Effective: May 2026</p>
+          <p>Last updated: November 2026 &nbsp;|&nbsp; Effective: May 2026</p>
         </div>
-      </section>
+      </header>
+
+      <div className="policy-layout">
+        <nav className="policy-toc" aria-label="Privacy policy sections">
+          <h2>On this page</h2>
+          <a href="#privacy-information">Information we collect</a>
+          <a href="#privacy-use">How we use information</a>
+          <a href="#privacy-sharing">How we share information</a>
+          <a href="#privacy-retention">Data retention</a>
+          <a href="#privacy-security">Data security</a>
+          <a href="#privacy-cookies">Cookies &amp; tracking</a>
+          <a href="#privacy-rights">Your rights</a>
+          <a href="#privacy-third-parties">Third-party links</a>
+          <a href="#privacy-children">Children's privacy</a>
+          <a href="#privacy-changes">Policy changes</a>
+          <a href="#privacy-contact">Contact us</a>
+        </nav>
 
       <main className="policy-content">
         <div className="policy-section">
           <p>Run My Errand ("RME", "we", "us", or "our") is committed to protecting your personal information. This Privacy Policy explains what data we collect, why we collect it, how we use it, and the rights you have over your information when you use our website and services.</p>
-          <p style={{ marginTop: '0.75rem' }}>By accessing <strong>runmyerrand.com</strong> or submitting a booking request, you agree to the terms set out in this policy.</p>
+          <p style={{ marginTop: '0.75rem' }}>By accessing <strong>runmyerrandgh.com</strong> or submitting a service enquiry, you agree to the terms set out in this policy.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>1. Information We Collect</h2>
+          <h2 id="privacy-information">1. Information We Collect</h2>
           <p>We collect information you provide directly to us and information generated when you use our services:</p>
           <ul>
-            <li><strong>Identity Information:</strong> Full name, email address, phone number.</li>
+            <li><strong>Identity Information:</strong> Full name, email address, phone number, and, for staff, Ghana Card number.</li>
             <li><strong>Booking Details:</strong> Service type, pickup/delivery addresses, preferred date and time, special instructions.</li>
             <li><strong>Communication Data:</strong> Messages you send via our contact form, WhatsApp, or email.</li>
             <li><strong>Technical Data:</strong> IP address, browser type, device type, pages visited, and time spent on the site (via analytics tools).</li>
@@ -34,12 +50,13 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>2. How We Use Your Information</h2>
+          <h2 id="privacy-use">2. How We Use Your Information</h2>
           <p>We use your information solely for the following purposes:</p>
           <ul>
             <li>To process and fulfil your errand or service booking.</li>
             <li>To communicate booking confirmations, updates, and receipts.</li>
             <li>To respond to enquiries submitted via our contact channels.</li>
+            <li>To administer staff registration and personnel records.</li>
             <li>To improve our website performance and user experience.</li>
             <li>To detect and prevent fraudulent or abusive activity.</li>
             <li>To comply with applicable Ghanaian laws and regulations.</li>
@@ -50,7 +67,7 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>3. How We Share Your Information</h2>
+          <h2 id="privacy-sharing">3. How We Share Your Information</h2>
           <p>We only share your information in the following limited circumstances:</p>
           <ul>
             <li><strong>Our Errand Agents:</strong> Field agents receive only the minimum data needed to complete your errand (e.g., pickup address, contact number).</li>
@@ -63,14 +80,14 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>4. Data Retention</h2>
+          <h2 id="privacy-retention">4. Data Retention</h2>
           <p>We retain your personal information only for as long as necessary to fulfil the purposes described in this policy, or as required by Ghanaian law. Booking records are typically retained for up to <strong>24 months</strong> for service quality and compliance purposes. You may request deletion of your data at any time (see Section 7).</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>5. Data Security</h2>
+          <h2 id="privacy-security">5. Data Security</h2>
           <p>We implement industry-standard technical and organizational measures to protect your personal data against unauthorized access, disclosure, alteration, or destruction. These include:</p>
           <ul>
             <li>HTTPS encryption across all pages of our website.</li>
@@ -83,7 +100,7 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>6. Cookies & Tracking</h2>
+          <h2 id="privacy-cookies">6. Cookies & Tracking</h2>
           <p>Our website may use cookies and similar technologies to enhance your browsing experience and collect usage statistics. These include:</p>
           <ul>
             <li><strong>Essential Cookies:</strong> Required for the website to function properly (e.g., theme preference).</li>
@@ -95,7 +112,7 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>7. Your Rights</h2>
+          <h2 id="privacy-rights">7. Your Rights</h2>
           <p>You have the following rights regarding your personal data:</p>
           <ul>
             <li><strong>Access:</strong> Request a copy of the personal data we hold about you.</li>
@@ -110,38 +127,39 @@ export default function Privacy() {
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>8. Third-Party Links</h2>
+          <h2 id="privacy-third-parties">8. Third-Party Links</h2>
           <p>Our website may contain links to external websites (e.g., social media profiles). We are not responsible for the privacy practices or content of those sites. We encourage you to review their respective privacy policies.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>9. Children's Privacy</h2>
+          <h2 id="privacy-children">9. Children's Privacy</h2>
           <p>Our services are not directed at children under the age of 16. We do not knowingly collect personal data from minors. If you believe a child has provided us with personal information, please contact us immediately and we will delete it promptly.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>10. Changes to This Policy</h2>
+          <h2 id="privacy-changes">10. Changes to This Policy</h2>
           <p>We may update this Privacy Policy from time to time to reflect changes in our practices or applicable law. When we do, we will update the "Last Updated" date at the top of this page. We encourage you to review this policy periodically. Continued use of our services after changes constitutes acceptance of the updated policy.</p>
         </div>
 
         <hr className="policy-divider" />
 
         <div className="policy-section">
-          <h2>11. Contact Us</h2>
+          <h2 id="privacy-contact">11. Contact Us</h2>
           <p>If you have any questions, concerns, or requests regarding this Privacy Policy or how we handle your data, please contact our Data Protection Officer:</p>
           <div className="policy-contact-box">
             <p><strong>Run My Errand (RME)</strong></p>
-            <p>📧 Email: <a href="mailto:support@runmyerrand.com">support@runmyerrand.com</a></p>
+            <p>Email: <a href="mailto:info@runmyerrandgh.com">info@runmyerrandgh.com</a></p>
             <p>📞 Phone: <a href="tel:+233591355179">+233 591 355 179</a> &nbsp;|&nbsp; <a href="tel:+233504979620">+233 504 979 620</a></p>
-            <p>📍 Location: Accra, Ghana</p>
+            <p>Location: Ghana</p>
             <p>🐦 Social: <a href="https://twitter.com/runmyerrand08" target="_blank" rel="noopener noreferrer">@runmyerrand08</a></p>
           </div>
         </div>
       </main>
-    </>
+      </div>
+    </div>
   );
 }

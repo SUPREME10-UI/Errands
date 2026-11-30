@@ -1,7 +1,13 @@
-import { collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
+import { auth } from '../firebaseConfig';
+import { isDemoMode as isDemo } from './runtimeMode';
 
-const isDemo = !import.meta.env.VITE_FIREBASE_API_KEY || import.meta.env.VITE_FIREBASE_API_KEY.includes('YOUR_API_KEY');
+const getAuthHeaders = async () => {
+  const token = await auth?.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('You must be signed in to access this resource.');
+  }
+  return { Authorization: `Bearer ${token}` };
+};
 
 const defaultServices = [
   {
@@ -116,7 +122,7 @@ export const getServices = async () => {
     if (!res.ok) throw new Error('Failed to fetch services');
     return await res.json();
   } catch (error) {
-    console.error("Error fetching services from Postgres:", error);
+    console.error("Error fetching services from the database:", error);
     return defaultServices;
   }
 };
@@ -139,9 +145,10 @@ export const saveService = async (service) => {
     return service;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/services', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(service)
   });
   if (!res.ok) throw new Error('Failed to save service');
@@ -156,8 +163,10 @@ export const deleteService = async (id) => {
     return;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/services/${id}`, {
-    method: 'DELETE'
+    method: 'DELETE',
+    headers
   });
   if (!res.ok) throw new Error('Failed to delete service');
 };
@@ -165,18 +174,23 @@ export const deleteService = async (id) => {
 export const getContactMessages = async () => {
   if (isDemo) {
     const msgs = JSON.parse(localStorage.getItem('demo_contact_messages') || '[]');
-    msgs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    return msgs;
+    const testimonials = JSON.parse(localStorage.getItem('demo_testimonials') || '[]').map(review => ({
+      ...review,
+      subject: review.rating
+        ? `Client testimonial - ${review.rating}/5 stars`
+        : 'Client testimonial',
+      privacyConsent: review.permission,
+      status: review.status === 'pending-review' ? 'unread' : review.status,
+    }));
+    const entries = [...msgs, ...testimonials];
+    entries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return entries;
   }
 
-  try {
-    const res = await fetch('/api/contact-messages');
-    if (!res.ok) throw new Error('Failed to fetch contact messages');
-    return await res.json();
-  } catch (error) {
-    console.error("Error fetching contact messages from Postgres:", error);
-    return [];
-  }
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/contact-messages', { headers });
+  if (!res.ok) throw new Error('Failed to fetch contact messages');
+  return await res.json();
 };
 
 export const updateContactStatus = async (id, status) => {
@@ -184,12 +198,16 @@ export const updateContactStatus = async (id, status) => {
     const list = JSON.parse(localStorage.getItem('demo_contact_messages') || '[]');
     const updated = list.map(m => m.id === id ? { ...m, status } : m);
     localStorage.setItem('demo_contact_messages', JSON.stringify(updated));
+    const testimonials = JSON.parse(localStorage.getItem('demo_testimonials') || '[]');
+    const updatedTestimonials = testimonials.map(review => review.id === id ? { ...review, status } : review);
+    localStorage.setItem('demo_testimonials', JSON.stringify(updatedTestimonials));
     return;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/contact-messages/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ status })
   });
   if (!res.ok) throw new Error('Failed to update contact status');
@@ -200,11 +218,15 @@ export const deleteContactMessage = async (id) => {
     const list = JSON.parse(localStorage.getItem('demo_contact_messages') || '[]');
     const filtered = list.filter(m => m.id !== id);
     localStorage.setItem('demo_contact_messages', JSON.stringify(filtered));
+    const testimonials = JSON.parse(localStorage.getItem('demo_testimonials') || '[]');
+    localStorage.setItem('demo_testimonials', JSON.stringify(testimonials.filter(review => review.id !== id)));
     return;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/contact-messages/${id}`, {
-    method: 'DELETE'
+    method: 'DELETE',
+    headers
   });
   if (!res.ok) throw new Error('Failed to delete contact message');
 };
@@ -223,7 +245,7 @@ const defaultOrders = [
     clientName: "Abena Osei",
     clientEmail: "abena@example.com",
     clientPhone: "+233 24 555 1234",
-    userId: "demo-user-1",
+    userId: "demo-user-uid",
     status: "Out for Delivery",
     riderName: "Kofi Mensah",
     riderPhone: "+233 24 123 4567",
@@ -299,34 +321,291 @@ export const getOrders = async () => {
       return defaultOrders;
     }
     const all = JSON.parse(existing);
+    const sampleDelivery = all.find(order => order.id === 'order-101' && order.userId === 'demo-user-1');
+    if (sampleDelivery) {
+      sampleDelivery.userId = defaultOrders[0].userId;
+      localStorage.setItem('demo_orders', JSON.stringify(all));
+    }
     all.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return all;
   }
   try {
-    const res = await fetch('/api/orders');
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/orders', { headers });
     if (!res.ok) throw new Error('Failed to fetch orders');
     const list = await res.json();
     list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return list;
   } catch (err) {
     console.error('Error fetching orders:', err);
-    return [];
+    throw err;
   }
 };
 
 export const updateOrder = async (id, data) => {
   if (isDemo) {
     const all = JSON.parse(localStorage.getItem('demo_orders') || '[]');
-    const updated = all.map(o => o.id === id ? { ...o, ...data } : o);
+    const previousOrder = all.find(order => order.id === id);
+    const updated = all.map(o => {
+      if (o.id !== id) return o;
+      const next = { ...o, ...data };
+      if (next.status !== 'Out for Delivery' || next.riderName !== o.riderName) {
+        delete next.riderLatitude;
+        delete next.riderLongitude;
+        delete next.riderLocationUpdatedAt;
+      }
+      return next;
+    });
     localStorage.setItem('demo_orders', JSON.stringify(updated));
-    return updated.find(o => o.id === id);
+    const updatedOrder = updated.find(o => o.id === id);
+    const demoUser = JSON.parse(localStorage.getItem('demo_user') || 'null');
+    const demoUserData = JSON.parse(localStorage.getItem('demo_user_data') || 'null');
+    if (previousOrder && updatedOrder && demoUserData && ['employee', 'rider'].includes(demoUserData.role)) {
+      if (demoUserData.role === 'employee'
+        && updatedOrder.riderName
+        && updatedOrder.riderName !== previousOrder.riderName) {
+        recordDemoStaffActivity({
+          eventType: 'delivery_assigned',
+          summary: `Assigned delivery to ${updatedOrder.riderName}`,
+          orderId: id,
+          orderCategory: updatedOrder.category
+        });
+      } else if (demoUserData.role === 'rider' && updatedOrder.status !== previousOrder.status) {
+        const activity = {
+          Accepted: ['delivery_accepted', 'Accepted delivery'],
+          'Out for Delivery': ['delivery_started', 'Started delivery'],
+          Completed: ['delivery_completed', 'Completed delivery']
+        }[updatedOrder.status];
+        if (activity) {
+          const logEntry = {
+            eventType: activity[0],
+            summary: activity[1],
+            orderId: id,
+            orderCategory: updatedOrder.category
+          };
+          if (updatedOrder.status === 'Completed') {
+            const logs = JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]');
+            const started = [...logs].reverse().find(entry =>
+              entry.staffUid === demoUser?.uid
+              && entry.orderId === id
+              && entry.eventType === 'delivery_started'
+            );
+            logEntry.durationSeconds = started
+              ? Math.max(0, Math.floor((Date.now() - new Date(started.occurredAt).getTime()) / 1000))
+              : null;
+          }
+          recordDemoStaffActivity(logEntry);
+        }
+      }
+    }
+    return updatedOrder;
   }
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/orders/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
   if (!res.ok) throw new Error('Failed to update order');
+  return await res.json();
+};
+
+const recordDemoStaffActivity = activity => {
+  const demoUser = JSON.parse(localStorage.getItem('demo_user') || 'null');
+  const userData = JSON.parse(localStorage.getItem('demo_user_data') || 'null');
+  if (!demoUser || !userData || !['employee', 'rider'].includes(userData.role)) return;
+  const profile = JSON.parse(localStorage.getItem('demo_riders') || '[]')
+    .find(rider => rider.email?.toLowerCase() === demoUser.email?.toLowerCase());
+  const entries = JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]');
+  entries.push({
+    id: `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    staffUid: demoUser.uid,
+    staffId: profile?.id || null,
+    staffName: profile?.name || userData.name || demoUser.displayName,
+    staffEmail: demoUser.email,
+    staffType: userData.role,
+    occurredAt: new Date().toISOString(),
+    endedAt: null,
+    durationSeconds: null,
+    ...activity
+  });
+  localStorage.setItem('demo_staff_activity_logs', JSON.stringify(entries));
+};
+
+export const startStaffAuditSession = async ({ sessionId, user, userData }) => {
+  if (!['employee', 'rider'].includes(userData?.role)) return;
+  if (isDemo) {
+    const entries = JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]');
+    if (entries.some(entry => entry.sessionId === sessionId)) return;
+    const profile = JSON.parse(localStorage.getItem('demo_riders') || '[]')
+      .find(rider => rider.email?.toLowerCase() === user?.email?.toLowerCase());
+    entries.push({
+      id: `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      sessionId,
+      staffUid: user.uid,
+      staffId: profile?.id || null,
+      staffName: profile?.name || userData.name || user.displayName,
+      staffEmail: user.email,
+      staffType: userData.role,
+      eventType: 'session',
+      summary: 'Signed in',
+      orderId: null,
+      orderCategory: null,
+      occurredAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+      endedAt: null,
+      durationSeconds: null
+    });
+    localStorage.setItem('demo_staff_activity_logs', JSON.stringify(entries));
+    return;
+  }
+
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/staff-audit/sessions', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId })
+  });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Unable to record staff sign-in.');
+  }
+};
+
+export const touchStaffAuditSession = async sessionId => {
+  if (!sessionId) return;
+  if (isDemo) {
+    const entries = JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]');
+    const updated = entries.map(entry => entry.sessionId === sessionId && !entry.endedAt
+      ? { ...entry, lastSeenAt: new Date().toISOString() }
+      : entry);
+    localStorage.setItem('demo_staff_activity_logs', JSON.stringify(updated));
+    return;
+  }
+
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/staff-audit/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+    method: 'PUT',
+    headers
+  });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Unable to update staff session activity.');
+  }
+};
+
+export const endStaffAuditSession = async sessionId => {
+  if (!sessionId) return;
+  if (isDemo) {
+    const entries = JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]');
+    const endedAt = new Date();
+    const updated = entries.map(entry => {
+      if (entry.sessionId !== sessionId || entry.endedAt) return entry;
+      return {
+        ...entry,
+        endedAt: endedAt.toISOString(),
+        durationSeconds: Math.max(0, Math.floor((endedAt.getTime() - new Date(entry.occurredAt).getTime()) / 1000))
+      };
+    });
+    localStorage.setItem('demo_staff_activity_logs', JSON.stringify(updated));
+    return;
+  }
+
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/staff-audit/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PUT',
+    headers
+  });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Unable to record staff sign-out.');
+  }
+};
+
+export const getStaffActivityLogs = async () => {
+  if (isDemo) {
+    const now = Date.now();
+    return JSON.parse(localStorage.getItem('demo_staff_activity_logs') || '[]')
+      .map(entry => {
+        if (entry.eventType !== 'session') return entry;
+        const lastSeenAt = entry.lastSeenAt || entry.occurredAt;
+        const isActive = !entry.endedAt && now - new Date(lastSeenAt).getTime() < 5 * 60 * 1000;
+        const endedAt = entry.endedAt || (isActive ? null : lastSeenAt);
+        const endTime = endedAt ? new Date(endedAt).getTime() : now;
+        return {
+          ...entry,
+          endedAt,
+          isActive,
+          isStale: !entry.endedAt && !isActive,
+          durationSeconds: entry.durationSeconds ?? Math.max(0, Math.floor((endTime - new Date(entry.occurredAt).getTime()) / 1000))
+        };
+      })
+      .sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt));
+  }
+
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/staff-activity-logs', { headers });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Unable to load staff activity logs.');
+  }
+  return await res.json();
+};
+
+export const getDeliveryLocation = async (id) => {
+  if (isDemo) {
+    const orders = JSON.parse(localStorage.getItem('demo_orders') || '[]');
+    const order = orders.find(item => item.id === id);
+    if (!order) throw new Error('Order not found.');
+    if (order.status !== 'Out for Delivery') {
+      return { latitude: null, longitude: null, updatedAt: null };
+    }
+    return {
+      latitude: order.riderLatitude ?? null,
+      longitude: order.riderLongitude ?? null,
+      updatedAt: order.riderLocationUpdatedAt ?? null
+    };
+  }
+
+  const token = await auth?.currentUser?.getIdToken();
+  if (!token) throw new Error('Sign in to view this delivery location.');
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}/location`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Failed to fetch delivery location.');
+  }
+  return await res.json();
+};
+
+export const updateDeliveryLocation = async (id, { latitude, longitude }) => {
+  if (isDemo) {
+    const orders = JSON.parse(localStorage.getItem('demo_orders') || '[]');
+    const order = orders.find(item => item.id === id);
+    if (!order) throw new Error('Order not found.');
+    if (order.status !== 'Out for Delivery') {
+      throw new Error('Location sharing is only enabled while the delivery is out for delivery.');
+    }
+    const updatedAt = new Date().toISOString();
+    const updatedOrders = orders.map(item => item.id === id
+      ? { ...item, riderLatitude: latitude, riderLongitude: longitude, riderLocationUpdatedAt: updatedAt }
+      : item);
+    localStorage.setItem('demo_orders', JSON.stringify(updatedOrders));
+    return { latitude, longitude, updatedAt };
+  }
+
+  const token = await auth?.currentUser?.getIdToken();
+  if (!token) throw new Error('Sign in to share your delivery location.');
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}/location`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ latitude, longitude })
+  });
+  if (!res.ok) {
+    const result = await res.json();
+    throw new Error(result.error || 'Failed to update delivery location.');
+  }
   return await res.json();
 };
 
@@ -337,7 +616,8 @@ export const deleteOrder = async (id) => {
     localStorage.setItem('demo_orders', JSON.stringify(filtered));
     return;
   }
-  const res = await fetch(`/api/orders/${id}`, { method: 'DELETE' });
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, { method: 'DELETE', headers });
   if (!res.ok) throw new Error('Failed to delete order');
 };
 
@@ -348,12 +628,13 @@ const defaultRiders = [
   {
     id: "rider-1",
     name: "Kofi Mensah",
-    email: "employee@demo.com",
+    email: "rider@demo.com",
     phone: "+233 24 123 4567",
     vehicleType: "Motorcycle",
     plate: "GW-4521-23",
     color: "Black",
-    status: "active"
+    status: "active",
+    staffType: "rider"
   },
   {
     id: "rider-2",
@@ -363,7 +644,8 @@ const defaultRiders = [
     vehicleType: "Van",
     plate: "GE-8902-22",
     color: "White",
-    status: "active"
+    status: "active",
+    staffType: "rider"
   },
   {
     id: "rider-3",
@@ -373,7 +655,8 @@ const defaultRiders = [
     vehicleType: "Car",
     plate: "GT-3312-24",
     color: "Blue",
-    status: "active"
+    status: "active",
+    staffType: "rider"
   }
 ];
 
@@ -387,12 +670,13 @@ export const getRiders = async () => {
     return JSON.parse(existing);
   }
   try {
-    const res = await fetch('/api/riders');
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/riders', { headers });
     if (!res.ok) throw new Error('Failed to fetch riders');
     return await res.json();
   } catch (error) {
     console.error("Error fetching riders:", error);
-    return defaultRiders;
+    throw error;
   }
 };
 
@@ -411,12 +695,52 @@ export const saveRider = async (rider) => {
     return rider;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/riders', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(rider)
   });
-  if (!res.ok) throw new Error('Failed to save rider');
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Failed to save staff profile.');
+  return result;
+};
+
+export const sendStaffPasswordSetupLink = async (id) => {
+  if (isDemo) return { loginInvitationSent: false };
+
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/riders/${encodeURIComponent(id)}/password-setup`, {
+    method: 'POST',
+    headers
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Failed to send the password setup link.');
+  return result;
+};
+
+export const updateRiderAvailability = async (id, status) => {
+  if (isDemo) {
+    const list = JSON.parse(localStorage.getItem('demo_riders') || '[]');
+    const previous = list.find(rider => rider.id === id);
+    const updated = list.map(rider => rider.id === id ? { ...rider, status } : rider);
+    localStorage.setItem('demo_riders', JSON.stringify(updated));
+    if (previous && previous.status !== status) {
+      recordDemoStaffActivity({
+        eventType: status === 'active' ? 'duty_started' : 'duty_ended',
+        summary: status === 'active' ? 'Went on duty' : 'Went off duty'
+      });
+    }
+    return updated.find(rider => rider.id === id);
+  }
+
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/riders/${encodeURIComponent(id)}/availability`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  });
+  if (!res.ok) throw new Error('Failed to update courier availability');
   return await res.json();
 };
 
@@ -427,8 +751,10 @@ export const deleteRider = async (id) => {
     return;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/riders/${id}`, {
-    method: 'DELETE'
+    method: 'DELETE',
+    headers
   });
   if (!res.ok) throw new Error('Failed to delete rider');
 };
@@ -440,7 +766,8 @@ export const getUsers = async () => {
   if (isDemo) {
     const demoUsers = [
       { uid: 'demo-admin-uid', name: 'Demo Administrator', email: 'admin@demo.com', role: 'admin', phone: '+233 24 000 0000', createdAt: '2025-01-15T10:00:00Z' },
-      { uid: 'demo-employee-uid', name: 'Kofi Mensah (Courier)', email: 'employee@demo.com', role: 'employee', phone: '+233 24 123 4567', createdAt: '2025-02-01T12:00:00Z' },
+      { uid: 'demo-employee-uid', name: 'Front Desk Team', email: 'employee@demo.com', role: 'employee', phone: '+233 24 000 0001', createdAt: '2025-02-01T12:00:00Z' },
+      { uid: 'demo-rider-uid', name: 'Kofi Mensah', email: 'rider@demo.com', role: 'rider', phone: '+233 24 123 4567', createdAt: '2025-02-02T12:00:00Z' },
       { uid: 'demo-user-1', name: 'Abena Osei', email: 'abena@example.com', role: 'user', phone: '+233 24 555 1234', createdAt: '2025-02-10T14:30:00Z' },
       { uid: 'demo-user-2', name: 'David Mensah', email: 'david@example.com', role: 'user', phone: '+233 20 777 9876', createdAt: '2025-02-12T09:15:00Z' },
       { uid: 'demo-user-3', name: 'Sarah Addo', email: 'sarah@example.com', role: 'user', phone: '+233 50 333 4444', createdAt: '2025-02-14T11:45:00Z' }
@@ -453,12 +780,13 @@ export const getUsers = async () => {
     return JSON.parse(saved);
   }
   try {
-    const res = await fetch('/api/users');
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/users', { headers });
     if (!res.ok) throw new Error('Failed to fetch users');
     return await res.json();
   } catch (err) {
     console.error("Error fetching users:", err);
-    return [];
+    throw err;
   }
 };
 
@@ -469,9 +797,10 @@ export const updateUserRole = async (uid, role) => {
     localStorage.setItem('demo_users_list', JSON.stringify(updated));
     return;
   }
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/users/${uid}/role`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ role })
   });
   if (!res.ok) throw new Error('Failed to update user role');
@@ -485,7 +814,7 @@ export const sendMessage = async (orderId, text, senderName, senderType) => {
   const payload = {
     text,
     senderName,
-    senderType, // 'admin' or 'client'
+    senderType, // Demo-only; production derives the sender type from the authenticated account.
     createdAt: new Date().toISOString()
   };
 
@@ -496,9 +825,10 @@ export const sendMessage = async (orderId, text, senderName, senderType) => {
     return;
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/orders/${orderId}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
   if (!res.ok) throw new Error('Failed to send message');
@@ -509,11 +839,12 @@ export const getMessages = async (orderId) => {
     return JSON.parse(localStorage.getItem(`demo_chat_${orderId}`) || '[]');
   }
   try {
-    const res = await fetch(`/api/orders/${orderId}/messages`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`/api/orders/${orderId}/messages`, { headers });
     if (!res.ok) throw new Error('Failed to fetch messages');
     return await res.json();
   } catch (error) {
     console.error("Error fetching messages:", error);
-    return [];
+    throw error;
   }
 };

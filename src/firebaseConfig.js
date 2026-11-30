@@ -1,12 +1,9 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-
-const rawApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-const isDemoMode = !rawApiKey || rawApiKey.includes('YOUR_API_KEY') || rawApiKey.includes('demo-api-key-safe-placeholder');
+import { isDemoMode } from './lib/runtimeMode';
 
 const firebaseConfig = {
-  apiKey: isDemoMode ? 'demo-api-key-safe-placeholder' : rawApiKey,
+  apiKey: isDemoMode ? 'demo-api-key-safe-placeholder' : import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'demo-project.firebaseapp.com',
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'demo-project',
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'demo-project.appspot.com',
@@ -16,20 +13,12 @@ const firebaseConfig = {
 
 let app;
 let auth;
-let db;
 
 if (!isDemoMode) {
-  try {
-    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    db = getFirestore(app);
-  } catch (error) {
-    console.warn("Firebase initialization warning (running in demo mode):", error.message);
-  }
+  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  auth = getAuth(app);
 } else {
-  // Demo mode: no real Firebase services
   auth = null;
-  db = null;
 }
 
-export { auth, db };
+export { auth };
