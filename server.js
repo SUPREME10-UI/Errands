@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import Joi from 'joi';
 import admin from 'firebase-admin';
 import { validateServiceRequest } from './src/lib/serviceWorkflows.js';
+import { normalizeGhanaCardNumber } from './src/lib/ghanaCard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -386,12 +387,29 @@ const schemas = {
   }),
   service: Joi.object({
     id: Joi.string().max(255),
-    title: Joi.string().required().max(255),
+    title: Joi.string().trim().required().max(255),
     badge: Joi.string().max(100),
     desc: Joi.string().max(2000),
     iconName: Joi.string().max(100),
-    basePrice: Joi.number().positive(),
-    bullets: Joi.array().items(Joi.string())
+    basePrice: Joi.number().min(0).default(0),
+    bullets: Joi.array().items(Joi.string().max(255)).max(10).default([]),
+    workflowConfig: Joi.object({
+      pricingMode: Joi.string().valid('fixed', 'starting', 'quote').default('quote'),
+      handlingTitle: Joi.string().trim().max(120).allow(''),
+      description: Joi.string().trim().max(2000).allow(''),
+      locationMode: Joi.string().valid('none', 'single', 'optional-single', 'route', 'optional-route').required(),
+      locationLabel: Joi.string().trim().max(120).allow(''),
+      locationPrompt: Joi.string().trim().max(500).allow(''),
+      fields: Joi.array().max(20).items(Joi.object({
+        name: Joi.string().pattern(/^[a-zA-Z][a-zA-Z0-9]*$/).max(64).required(),
+        label: Joi.string().trim().min(1).max(120).required(),
+        type: Joi.string().valid('text', 'textarea', 'number', 'date', 'select').required(),
+        required: Joi.boolean().default(false),
+        options: Joi.array().items(Joi.string().trim().min(1).max(100)).max(30).default([])
+      }).unknown(false)).default([]),
+      steps: Joi.array().items(Joi.string().trim().min(1).max(500)).min(1).max(20).required(),
+      note: Joi.string().trim().max(1000).allow('')
+    }).unknown(false)
   }),
   contactMessage: Joi.object({
     name: Joi.string().required().max(255),
@@ -487,6 +505,7 @@ async function initDb() {
     await ensureColumn('orders', 'rider_latitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_longitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_location_updated_at', 'TIMESTAMP NULL');
+    await ensureColumn('services', 'workflow_config', 'JSON NULL');
     await pool.query(`
       UPDATE orders AS order_record
       JOIN users AS account ON order_record.user_id = account.uid
@@ -1025,13 +1044,24 @@ app.post('/api/users', authLimiter, verifyFirebaseToken, validate(schemas.user),
 // 2. Services Catalogue
 app.get('/api/services', async (req, res) => {
   try {
-    const result = await pool.query('SELECT id, title, badge, desc_text as `desc`, icon_name as "iconName", base_price as "basePrice", bullets FROM services ORDER BY created_at ASC');
+    const result = await pool.query('SELECT id, title, badge, desc_text as `desc`, icon_name as "iconName", base_price as "basePrice", bullets, workflow_config as "workflowConfig" FROM services ORDER BY created_at ASC');
     const services = result.rows.map(row => {
       let bullets = row.bullets;
       if (typeof bullets === 'string') {
         try { bullets = JSON.parse(bullets); } catch (e) {}
       }
-      return { ...row, bullets: Array.isArray(bullets) ? bullets : [] };
+      let workflowConfig = row.workflowConfig;
+      if (typeof workflowConfig === 'string') {
+        try { workflowConfig = JSON.parse(workflowConfig); } catch (error) {
+          console.error('Unable to parse service workflow config:', error.message);
+          workflowConfig = null;
+        }
+      }
+      return {
+        ...row,
+        bullets: Array.isArray(bullets) ? bullets : [],
+        workflowConfig: workflowConfig && typeof workflowConfig === 'object' ? workflowConfig : null
+      };
     });
     res.json(services);
   } catch (error) {
@@ -1041,22 +1071,27 @@ app.get('/api/services', async (req, res) => {
 
 app.post('/api/services', strictLimiter, verifyFirebaseToken, requireAdmin, validate(schemas.service), async (req, res) => {
   try {
-    const { id, title, badge, desc, iconName, basePrice, bullets } = req.validatedBody;
+    const { id, title, badge, desc, iconName, basePrice, bullets, workflowConfig } = req.validatedBody;
     const serviceId = id || `service-${Date.now()}`;
     await pool.query(
-      `INSERT INTO services (id, title, badge, desc_text, icon_name, base_price, bullets)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO services (id, title, badge, desc_text, icon_name, base_price, bullets, workflow_config)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON DUPLICATE KEY UPDATE
          title = VALUES(title),
          badge = VALUES(badge),
          desc_text = VALUES(desc_text),
          icon_name = VALUES(icon_name),
          base_price = VALUES(base_price),
-         bullets = VALUES(bullets)`,
-      [serviceId, title, badge, desc, iconName, Number(basePrice) || 0, JSON.stringify(bullets || [])]
+         bullets = VALUES(bullets),
+         workflow_config = VALUES(workflow_config)`,
+      [
+        serviceId, title, badge || '', desc || '', iconName || 'Briefcase',
+        Number(basePrice) || 0, JSON.stringify(bullets || []),
+        workflowConfig ? JSON.stringify(workflowConfig) : null
+      ]
     );
     const savedService = await pool.query(
-      'SELECT id, title, badge, desc_text as `desc`, icon_name as "iconName", base_price as "basePrice", bullets FROM services WHERE id = $1',
+      'SELECT id, title, badge, desc_text as `desc`, icon_name as "iconName", base_price as "basePrice", bullets, workflow_config as "workflowConfig" FROM services WHERE id = $1',
       [serviceId]
     );
     res.json(savedService.rows[0]);
@@ -1231,7 +1266,26 @@ app.post('/api/orders', verifyFirebaseToken, requireRoles('user', 'admin'), vali
       userId,
       createdAt
     } = req.validatedBody;
-    const serviceRequestError = validateServiceRequest(category, serviceDetails, pickupLocation, dropoffLocation);
+    const serviceResult = await pool.query(
+      'SELECT workflow_config as "workflowConfig" FROM services WHERE lower(title) = lower($1) LIMIT 1',
+      [category]
+    );
+    let workflowConfig = serviceResult.rows[0]?.workflowConfig || null;
+    if (typeof workflowConfig === 'string') {
+      try {
+        workflowConfig = JSON.parse(workflowConfig);
+      } catch (error) {
+        console.error('Unable to parse service workflow config for order validation:', error.message);
+        return res.status(500).json({ error: 'Unable to validate this service request. Please try again later.' });
+      }
+    }
+    const serviceRequestError = validateServiceRequest(
+      category,
+      serviceDetails,
+      pickupLocation,
+      dropoffLocation,
+      workflowConfig
+    );
     if (serviceRequestError) return res.status(400).json({ error: serviceRequestError });
     if (req.account.role !== 'admin' && userId !== req.user.uid) {
       return res.status(403).json({ error: 'You can only create orders for your own account.' });
@@ -1649,6 +1703,59 @@ app.delete('/api/contact-messages/:id', strictLimiter, verifyFirebaseToken, requ
   }
 });
 
+// Latest message metadata for each conversation the current account may access.
+app.get('/api/chat/latest', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
+  try {
+    let orderFilter = '';
+    let values = [];
+
+    if (req.account.role === 'user') {
+      orderFilter = 'WHERE o.user_id = $1';
+      values = [req.user.uid];
+    } else if (req.account.role === 'rider') {
+      if (!req.account.email) {
+        return res.status(403).json({ error: 'Courier profile is not linked to this rider account.' });
+      }
+      const riderResult = await pool.query(
+        'SELECT name FROM riders WHERE lower(email) = lower($1) ORDER BY created_at DESC LIMIT 2',
+        [req.account.email]
+      );
+      if (riderResult.rows.length !== 1) {
+        return res.status(403).json({ error: 'A single courier profile must be linked to this rider account.' });
+      }
+      const courierName = normalizeCourierName(riderResult.rows[0].name);
+      if (!courierName) return res.status(403).json({ error: 'Courier profile is incomplete.' });
+      orderFilter = `WHERE LOWER(TRIM(SUBSTRING_INDEX(o.rider_name, '(', 1))) = $1
+        AND o.pickup_location IS NOT NULL AND o.pickup_location <> ''
+        AND o.dropoff_location IS NOT NULL AND o.dropoff_location <> ''`;
+      values = [courierName];
+    } else if (!['admin', 'employee'].includes(req.account.role)) {
+      return res.status(403).json({ error: 'This account cannot view Chat Forum conversations.' });
+    }
+
+    const result = await pool.query(
+      `SELECT o.id as "orderId", latest.id,
+              latest.sender_type as "senderType", latest.created_at as "createdAt"
+       FROM orders o
+       LEFT JOIN chat_messages latest
+         ON latest.order_id = o.id
+        AND NOT EXISTS (
+          SELECT 1
+          FROM chat_messages newer
+          WHERE newer.order_id = latest.order_id
+            AND (newer.created_at > latest.created_at
+              OR (newer.created_at = latest.created_at AND newer.id > latest.id))
+        )
+       ${orderFilter}
+       ORDER BY latest.created_at DESC`,
+      values
+    );
+    res.json(result.rows);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
 // 5. Order Chat Messages
 app.get('/api/orders/:orderId/messages', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
   try {
@@ -1663,7 +1770,7 @@ app.get('/api/orders/:orderId/messages', verifyFirebaseToken, requireAuthenticat
 
     const result = await pool.query(
       `SELECT id, order_id as "orderId", text, sender_name as "senderName", sender_type as "senderType", created_at as "createdAt"
-       FROM chat_messages WHERE order_id = $1 ORDER BY created_at ASC`,
+       FROM chat_messages WHERE order_id = $1 ORDER BY created_at ASC, id ASC`,
       [orderId]
     );
     res.json(result.rows);
@@ -1698,7 +1805,9 @@ app.post('/api/orders/:orderId/messages', limiter, verifyFirebaseToken, requireA
       ? 'admin'
       : req.account.role === 'rider'
         ? 'courier'
-        : 'client';
+        : req.account.role === 'employee'
+          ? 'frontdesk'
+          : 'client';
     await pool.query(
       `INSERT INTO chat_messages (id, order_id, text, sender_name, sender_type, created_at)
        VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -1846,15 +1955,16 @@ app.post('/api/riders', strictLimiter, verifyFirebaseToken, requireAdmin, async 
     const { id, name, phone, vehicleType, plate, color, status, staffType } = req.body;
     const profilePicture = decodeProfilePicture(req.body.profilePicture);
     const email = String(req.body.email || '').trim().toLowerCase();
-    const requestedGhanaCardNumber = typeof req.body.ghanaCardNumber === 'string'
-      ? req.body.ghanaCardNumber.trim().toUpperCase()
+    const rawGhanaCardNumber = typeof req.body.ghanaCardNumber === 'string'
+      ? req.body.ghanaCardNumber
       : '';
+    const requestedGhanaCardNumber = normalizeGhanaCardNumber(rawGhanaCardNumber);
     
     if (!name || Joi.string().email().validate(email).error) {
       return res.status(400).json({ error: 'A valid courier name and email are required.' });
     }
-    if (requestedGhanaCardNumber && !/^GHA-\d{9}-\d$/.test(requestedGhanaCardNumber)) {
-      return res.status(400).json({ error: 'Enter a valid Ghana Card number in the format GHA-XXXXXXXXX-X.' });
+    if (rawGhanaCardNumber.trim() && !requestedGhanaCardNumber) {
+      return res.status(400).json({ error: 'Enter a Ghana Card number like GHA-123456789-0 (9 digits, then 1 digit).' });
     }
     
     const riderId = id || `rider-${Date.now()}`;

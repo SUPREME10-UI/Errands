@@ -294,16 +294,24 @@ export default function Services() {
                     <span className="service-badge">{service.badge}</span>
                   </div>
                   <h3>{service.title}</h3>
-                  <p className="service-desc">{getServiceWorkflow(service.title).description}</p>
+                  <p className="service-desc">{service.desc || getServiceWorkflow(service.title, service.workflowConfig).description}</p>
                   <div className="service-workflow-preview">
                     <strong>How RME handles it</strong>
                     <ol>
-                      {getServiceWorkflow(service.title).steps.map(step => <li key={step}>{step}</li>)}
+                      {getServiceWorkflow(service.title, service.workflowConfig).steps.map(step => <li key={step}>{step}</li>)}
                     </ol>
-                    {getServiceWorkflow(service.title).note && (
-                      <p className="service-desc">{getServiceWorkflow(service.title).note}</p>
+                    {getServiceWorkflow(service.title, service.workflowConfig).note && (
+                      <p className="service-desc">{getServiceWorkflow(service.title, service.workflowConfig).note}</p>
                     )}
                   </div>
+                  {service.workflowConfig?.pricingMode === 'quote' ? (
+                    <p className="service-desc"><strong>Pricing:</strong> Quote provided after request review.</p>
+                  ) : service.basePrice > 0 && (
+                    <p className="service-desc">
+                      <strong>Pricing:</strong> {service.workflowConfig?.pricingMode === 'starting' ? 'Starting from ' : 'Fixed fee '}
+                      GHS {service.basePrice}
+                    </p>
+                  )}
                   <div className="service-footer" style={{ justifyContent: 'flex-end' }}>
                     <Link 
                       to={`/dashboard?tab=book&service=${encodeURIComponent(service.title)}`}

@@ -267,23 +267,49 @@ const genericWorkflow = {
 
 const normalizeTitle = title => String(title || '').trim().toLowerCase();
 
-export const getServiceWorkflow = title => {
+export const getServiceWorkflow = (title, workflowConfig) => {
   const normalizedTitle = normalizeTitle(title);
-  return serviceWorkflows.find(workflow =>
+  const defaultWorkflow = serviceWorkflows.find(workflow =>
     workflow.matches.some(match => normalizeTitle(match) === normalizedTitle)
   ) || genericWorkflow;
+
+  if (!workflowConfig || typeof workflowConfig !== 'object') return defaultWorkflow;
+
+  return {
+    ...defaultWorkflow,
+    ...workflowConfig,
+    title: workflowConfig.handlingTitle || workflowConfig.title || defaultWorkflow.title,
+    description: workflowConfig.description || defaultWorkflow.description,
+    fields: Array.isArray(workflowConfig.fields) ? workflowConfig.fields : defaultWorkflow.fields,
+    steps: Array.isArray(workflowConfig.steps) ? workflowConfig.steps : defaultWorkflow.steps
+  };
 };
 
-export const requiresDeliveryRoute = (category, details = {}) => {
-  const workflow = getServiceWorkflow(category);
+export const createWorkflowConfig = title => {
+  const workflow = getServiceWorkflow(title);
+  return {
+    handlingTitle: workflow.title,
+    description: workflow.description,
+    locationMode: workflow.locationMode,
+    locationLabel: workflow.locationLabel || 'Service location',
+    locationPrompt: workflow.locationPrompt || '',
+    fields: workflow.fields.map(field => ({ ...field, options: field.options ? [...field.options] : [] })),
+    steps: [...workflow.steps],
+    note: workflow.note || ''
+  };
+};
+
+export const requiresDeliveryRoute = (category, details = {}, workflowConfig) => {
+  const workflow = getServiceWorkflow(category, workflowConfig);
   return workflow.locationMode === 'route'
     || (workflow.locationMode === 'optional-route' && details.requiresTransport === 'yes');
 };
 
-export const getServiceHandlingSteps = title => getServiceWorkflow(title).steps;
+export const getServiceHandlingSteps = (title, workflowConfig) =>
+  getServiceWorkflow(title, workflowConfig).steps;
 
-export const validateServiceRequest = (category, details = {}, pickup = '', dropoff = '') => {
-  const workflow = getServiceWorkflow(category);
+export const validateServiceRequest = (category, details = {}, pickup = '', dropoff = '', workflowConfig) => {
+  const workflow = getServiceWorkflow(category, workflowConfig);
   const missingField = workflow.fields.find(field =>
     field.required && (typeof details[field.name] !== 'string' || !details[field.name].trim())
   );
@@ -302,10 +328,10 @@ export const validateServiceRequest = (category, details = {}, pickup = '', drop
   if (workflow.locationMode === 'single' && !String(details.serviceLocation || '').trim()) {
     return `Please provide: ${workflow.locationLabel || 'Service location'}.`;
   }
-  if (requiresDeliveryRoute(category, details) && (!pickup.trim() || !dropoff.trim())) {
+  if (requiresDeliveryRoute(category, details, workflowConfig) && (!pickup.trim() || !dropoff.trim())) {
     return 'Please provide both pickup and destination locations for this transport request.';
   }
-  if (!requiresDeliveryRoute(category, details) && (pickup.trim() || dropoff.trim())) {
+  if (!requiresDeliveryRoute(category, details, workflowConfig) && (pickup.trim() || dropoff.trim())) {
     return 'Pickup and destination should only be included when this request requires transport.';
   }
   return '';

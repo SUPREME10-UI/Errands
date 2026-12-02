@@ -4,6 +4,7 @@ import './service-request-fields.css';
 
 export default function ServiceRequestFields({
   category,
+  workflowConfig,
   details,
   onDetailsChange,
   pickup,
@@ -11,11 +12,11 @@ export default function ServiceRequestFields({
   dropoff,
   onDropoffChange
 }) {
-  const workflow = getServiceWorkflow(category);
+  const workflow = getServiceWorkflow(category, workflowConfig);
   const updateDetail = (name, value) => {
     onDetailsChange(current => ({ ...current, [name]: value }));
   };
-  const deliveryRoute = requiresDeliveryRoute(category, details);
+  const deliveryRoute = requiresDeliveryRoute(category, details, workflowConfig);
 
   const renderField = field => (
     <label className={`service-request-field ${field.type === 'textarea' ? 'is-wide' : ''}`} key={field.name}>
@@ -26,7 +27,7 @@ export default function ServiceRequestFields({
           onChange={event => updateDetail(field.name, event.target.value)}
         >
           <option value="">Select an option</option>
-          {field.options.map(option => <option value={option} key={option}>{option}</option>)}
+          {(field.options || []).map(option => <option value={option} key={option}>{option}</option>)}
         </select>
       ) : field.type === 'textarea' ? (
         <textarea

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS services (
   icon_name VARCHAR(100),
   base_price DECIMAL(10,2) DEFAULT 0,
   bullets JSON,
+  workflow_config JSON,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 

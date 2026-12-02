@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import AccountSettings from '../components/AccountSettings';
+import ChatForum from '../components/ChatForum';
+import useChatUnreadCount from '../hooks/useChatUnreadCount';
 import MobileSidebarControls from '../components/MobileSidebarControls';
 import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import {
@@ -104,7 +106,7 @@ function RouteStops({ order }) {
   );
 }
 
-function ChatDialog({ order, riderName, onClose, notify }) {
+function ChatDialog({ order, riderName, onClose, notify, onConversationRead }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,7 +115,9 @@ function ChatDialog({ order, riderName, onClose, notify }) {
 
   const loadMessages = useCallback(async () => {
     try {
-      setMessages(await getMessages(order.id));
+      const messageList = await getMessages(order.id);
+      setMessages(messageList);
+      if (messageList.length > 0) onConversationRead?.(order.id, messageList[messageList.length - 1].id);
       setError('');
     } catch (loadError) {
       console.error('Unable to load rider chat:', loadError);
@@ -121,7 +125,7 @@ function ChatDialog({ order, riderName, onClose, notify }) {
     } finally {
       setLoading(false);
     }
-  }, [order.id]);
+  }, [onConversationRead, order.id]);
 
   useEffect(() => {
     loadMessages();
@@ -188,6 +192,10 @@ function ChatDialog({ order, riderName, onClose, notify }) {
 
 export default function Rider() {
   const { currentUser, userData } = useAuth();
+  const { unreadCount: chatUnreadCount, markConversationRead } = useChatUnreadCount(
+    'rider',
+    currentUser?.uid || userData?.uid
+  );
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [profile, setProfile] = useState(null);
@@ -343,6 +351,7 @@ export default function Rider() {
   const navItems = [
     { id: 'home', label: 'My day', icon: LayoutDashboard },
     { id: 'deliveries', label: 'My deliveries', icon: Package, count: openOrders.length },
+    { id: 'chat', label: 'Chat Forum', icon: MessageCircle, count: chatUnreadCount },
     { id: 'navigation', label: 'Route & live map', icon: MapPinned, count: inTransitOrders.length || undefined },
     { id: 'history', label: 'Completed', icon: CheckCircle2, count: completedOrders.length },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -351,6 +360,7 @@ export default function Rider() {
   const pageTitle = {
     home: 'Your rider dashboard',
     deliveries: 'My deliveries',
+    chat: 'Chat Forum',
     navigation: 'Route & live map',
     history: 'Delivery history',
     settings: 'Account settings',
@@ -413,7 +423,7 @@ export default function Rider() {
               type="button"
               className={`rider-nav-button ${activeTab === id ? 'active' : ''}`}
               title={sidebarCollapsed ? label : undefined}
-              aria-label={label}
+              aria-label={id === 'chat' && count > 0 ? `${label}, ${count} unread conversations` : label}
               key={id}
               onClick={() => { setActiveTab(id); closeMobileMenu(); }}
             >
@@ -463,6 +473,9 @@ export default function Rider() {
           )}
 
           {activeTab === 'settings' && <AccountSettings variant="rider" />}
+          {activeTab === 'chat' && (
+            <ChatForum role="rider" displayName={riderName} onConversationRead={markConversationRead} />
+          )}
 
           {activeTab === 'home' && (
             <>
@@ -701,7 +714,15 @@ export default function Rider() {
         </div>
       </main>
 
-      {chatOrder && <ChatDialog order={chatOrder} riderName={riderName} onClose={() => setChatOrder(null)} notify={notify} />}
+      {chatOrder && (
+        <ChatDialog
+          order={chatOrder}
+          riderName={riderName}
+          onClose={() => setChatOrder(null)}
+          notify={notify}
+          onConversationRead={markConversationRead}
+        />
+      )}
     </div>
   );
 }

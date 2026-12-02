@@ -2,8 +2,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Camera, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getMessages, sendMessage, getServices, getOrders, getUserProfilePicture, saveUserProfilePicture } from '../lib/dbHelper';
+import { getServices, getOrders, getUserProfilePicture, saveUserProfilePicture } from '../lib/dbHelper';
 import AccountSettings from '../components/AccountSettings';
+import ChatForum from '../components/ChatForum';
+import useChatUnreadCount from '../hooks/useChatUnreadCount';
 import DeliveryMap from '../components/DeliveryMap';
 import ServiceRequestFields from '../components/ServiceRequestFields';
 import PortalLogo from '../components/PortalLogo';
@@ -59,8 +61,7 @@ const getStatusKey = (s) => {
 const STEP_LABELS = ['Submitted', 'Prepared', 'En Route', 'Delivered'];
 
 const hasDeliveryRoute = order => {
-  if (!order?.pickupLocation || !order?.dropoffLocation) return false;
-  return !order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails);
+  return Boolean(order?.pickupLocation && order?.dropoffLocation);
 };
 
 const getETA = (status, hasRoute = true) => {
@@ -107,17 +108,22 @@ const Icon = ({ name, size = 18, className = '' }) => {
 // ═══════════════════════════════════════════════════
 export default function Dashboard() {
   const { currentUser, userData } = useAuth();
+  const { unreadCount: chatUnreadCount, markConversationRead } = useChatUnreadCount(
+    'user',
+    currentUser?.uid || userData?.uid
+  );
   const location = useLocation();
   const navigate = useNavigate();
 
   // ── Tab / navigation ──────────────────────────────
-  const [activeTab, setActiveTab] = useState(() => (
-    new URLSearchParams(location.search).get('tab') === 'tracking' ? 'tracking' : 'book'
-  ));
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    return ['tracking', 'chat'].includes(tab) ? tab : 'book';
+  });
 
   useEffect(() => {
     const tab = new URLSearchParams(location.search).get('tab');
-    setActiveTab(tab === 'tracking' ? 'tracking' : 'book');
+    setActiveTab(['tracking', 'chat'].includes(tab) ? tab : 'book');
   }, [location.search]);
 
   // ── Orders ────────────────────────────────────────
@@ -153,12 +159,6 @@ export default function Dashboard() {
   const [profilePictureError, setProfilePictureError] = useState('');
   const profilePictureInputRef = useRef(null);
 
-  // ── Chat ─────────────────────────────────────────
-  const [chatOrderId, setChatOrderId] = useState(null);
-  const [messages, setMessages]       = useState([]);
-  const [newMessage, setNewMessage]   = useState('');
-  const chatBodyRef = useRef(null);
-
   // ── Booking wizard ────────────────────────────────
   const [categoriesList, setCategoriesList] = useState(CATEGORIES);
   const [currentStep, setCurrentStep]   = useState(1);
@@ -190,9 +190,11 @@ export default function Dashboard() {
           };
           const mapped = list.map(s => ({
             value: s.title,
-            base: Number(s.basePrice) || 50,
+            base: Number(s.basePrice) || 0,
+            pricingMode: s.workflowConfig?.pricingMode || 'fixed',
+            workflowConfig: s.workflowConfig,
             icon: iconMap[s.iconName] || '💼',
-            desc: getServiceWorkflow(s.title).description
+            desc: s.workflowConfig?.description || getServiceWorkflow(s.title).description
           }));
           const coreServices = coreServiceCategories
             .filter(service => !mapped.some(existing => existing.value === service.title))
@@ -210,6 +212,8 @@ export default function Dashboard() {
     };
     loadLiveServices();
   }, []);
+  const selectedService = categoriesList.find(service => service.value === category);
+  const selectedWorkflowConfig = selectedService?.workflowConfig;
 
   // ── Helpers ───────────────────────────────────────
   const isDemo = isDemoUser(currentUser);
@@ -437,11 +441,6 @@ export default function Dashboard() {
     }
   }, [location.search, categoriesList]);
 
-  // Scroll chat to bottom on new messages
-  useEffect(() => {
-    if (chatBodyRef.current) chatBodyRef.current.scrollTop = chatBodyRef.current.scrollHeight;
-  }, [messages]);
-
   // ── Filtered orders ───────────────────────────────
   const filterOrders = (tab) => {
     let list = orders;
@@ -461,32 +460,6 @@ export default function Dashboard() {
       );
     }
     return list;
-  };
-
-  // ── Chat ─────────────────────────────────────────
-  const openChat = async (orderId) => {
-    if (chatOrderId === orderId) { setChatOrderId(null); return; }
-    setChatOrderId(orderId);
-    try {
-      const msgs = await getMessages(orderId);
-      setMessages(msgs);
-    } catch (error) {
-      console.error('Unable to load order chat:', error);
-      setChatOrderId(null);
-      triggerToast('Unable to load this conversation.', 'danger');
-    }
-  };
-  const handleSend = async () => {
-    if (!newMessage.trim() || !chatOrderId) return;
-    try {
-      await sendMessage(chatOrderId, newMessage, currentUser?.displayName || 'Client', 'client');
-      setNewMessage('');
-      const msgs = await getMessages(chatOrderId);
-      setMessages(msgs);
-    } catch (error) {
-      console.error('Unable to send order chat message:', error);
-      triggerToast('Unable to send your message. Please try again.', 'danger');
-    }
   };
 
   // ── Mark Delivered ────────────────────────────────
@@ -518,7 +491,7 @@ export default function Dashboard() {
   const handleNextStep = () => {
     if (currentStep === 1 && !category) { triggerToast('Please select a service.', 'warning'); return; }
     if (currentStep === 2) {
-      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff);
+      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff, selectedWorkflowConfig);
       if (error) { triggerToast(error, 'warning'); return; }
     }
     if (currentStep === 3 && !description.trim()) { triggerToast('Please describe the support you need.', 'warning'); return; }
@@ -531,8 +504,8 @@ export default function Dashboard() {
     setBookingLoading(true);
     const data = {
       category,
-      pickupLocation: requiresDeliveryRoute(category, serviceDetails) ? pickup.trim() : '',
-      dropoffLocation: requiresDeliveryRoute(category, serviceDetails) ? dropoff.trim() : '',
+      pickupLocation: requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) ? pickup.trim() : '',
+      dropoffLocation: requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) ? dropoff.trim() : '',
       serviceDetails,
       description, urgency,
       clientName:  currentUser.displayName || 'Customer',
@@ -667,6 +640,12 @@ export default function Dashboard() {
             {completedCount > 0 && <span className="nav-badge" style={{ background: '#10b981' }}>{completedCount}</span>}
           </button>
 
+          <button type="button" className={`dash-nav-item ${activeTab === 'chat' ? 'active' : ''}`} aria-label={chatUnreadCount > 0 ? `Chat Forum, ${chatUnreadCount} unread conversations` : 'Chat Forum'} title="Chat Forum" aria-current={activeTab === 'chat' ? 'page' : undefined} onClick={() => { setActiveTab('chat'); closeMobileMenu(); }}>
+            <RoleNavIcon name="MessageCircle" size={18} />
+            <span>Chat Forum</span>
+            {chatUnreadCount > 0 && <span className="nav-badge">{chatUnreadCount}</span>}
+          </button>
+
           <button type="button" className="dash-nav-item" aria-label="Share your experience" title="Share your experience" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
             <RoleNavIcon name="Star" size={18} />
             <span>Share Your Experience</span>
@@ -747,6 +726,7 @@ export default function Dashboard() {
               {activeTab === 'map' && 'Delivery Map'}
               {activeTab === 'book'     && 'Request a Service'}
               {activeTab === 'history'  && 'Request history'}
+              {activeTab === 'chat' && 'Chat Forum'}
               {activeTab === 'settings' && 'Account settings'}
             </h1>
             <p className="dash-page-sub">
@@ -754,13 +734,21 @@ export default function Dashboard() {
               {activeTab === 'map' && 'Track active transport requests and courier location updates.'}
               {activeTab === 'book'     && 'Tell us what you need; pickup and drop-off are only requested when transport is involved.'}
               {activeTab === 'history'  && 'Review your previously completed service requests.'}
+              {activeTab === 'chat' && 'Message the front desk before assignment, then continue with your assigned rider in the same shared conversation.'}
               {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
           </div>
 
           {activeTab === 'settings' && <AccountSettings variant="client" />}
+          {activeTab === 'chat' && (
+            <ChatForum
+              role="user"
+              displayName={userData?.name || currentUser?.displayName || 'Client'}
+              onConversationRead={markConversationRead}
+            />
+          )}
 
-          {activeTab !== 'settings' && <div className="dash-stats-row">
+          {!['settings', 'chat'].includes(activeTab) && <div className="dash-stats-row">
             <div className="dash-stat-card">
               <div className="dash-stat-icon" style={{ background:'rgba(0,82,255,0.1)' }}>
                 <Icon name="map" size={20} style={{ color:'var(--primary)' }} />
@@ -877,7 +865,10 @@ export default function Dashboard() {
                     const eta       = getETA(order.status, hasRoute);
                     const isExp     = expandedId === order.id;
                     const urgOpt    = URGENCY_OPTIONS.find(u => u.value === order.urgency);
-                    const serviceWorkflow = getServiceWorkflow(order.category);
+                    const serviceWorkflow = getServiceWorkflow(
+                      order.category,
+                      categoriesList.find(service => service.value === order.category)?.workflowConfig
+                    );
                     const progressLabels = hasRoute ? STEP_LABELS : ['Submitted', 'Reviewed', 'Coordinating', 'Completed'];
 
                     return (
@@ -1009,47 +1000,11 @@ export default function Dashboard() {
                           </div>
                         )}
 
-                        {/* Chat */}
-                        {chatOrderId === order.id && (
-                          <div className="chat-panel">
-                            <div className="chat-head">
-                              <Icon name="chat" size={14} /> Support Chat — #{String(order.id).slice(-6).toUpperCase()}
-                            </div>
-                            <div className="chat-body" ref={chatBodyRef}>
-                              {messages.length === 0 && (
-                                <p style={{ color:'var(--text-muted)', fontSize:'0.78rem', textAlign:'center', margin:'auto' }}>Send a message to your rider or support team…</p>
-                              )}
-                              {messages.map(m => (
-                                <div key={m.id} className={`chat-msg ${m.senderType === 'client' ? 'client' : 'rider'}`}>
-                                  <div className="chat-msg-name">{m.senderName}</div>
-                                  {m.text}
-                                </div>
-                              ))}
-                            </div>
-                            <div className="chat-footer">
-                              <input
-                                className="chat-input"
-                                placeholder="Type a message…"
-                                value={newMessage}
-                                onChange={e => setNewMessage(e.target.value)}
-                                onKeyDown={e => e.key === 'Enter' && handleSend()}
-                              />
-                              <button className="chat-send-btn" onClick={handleSend}>
-                                <Icon name="send" size={14} /> Send
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
                         {/* Actions */}
                         <div className="order-actions">
                           <button className="order-btn" onClick={() => setExpandedId(isExp ? null : order.id)}>
                             <Icon name={isExp ? 'up' : 'down'} size={14} />
                             {isExp ? 'Hide Details' : hasRoute ? 'Rider Details' : 'Service Details'}
-                          </button>
-                          <button className="order-btn" onClick={() => openChat(order.id)}>
-                            <Icon name="chat" size={14} />
-                            {chatOrderId === order.id ? 'Close Chat' : 'Chat'}
                           </button>
                           {order.status === 'Out for Delivery' && (
                             <button className="order-btn success" onClick={() => handleMarkDelivered(order.id)} disabled={actionLoading}>
@@ -1120,6 +1075,13 @@ export default function Dashboard() {
                           <div className="cat-icon">{cat.icon}</div>
                           <div className="cat-name">{cat.value}</div>
                           <div className="cat-desc">{cat.desc}</div>
+                          {cat.pricingMode === 'quote' ? (
+                            <div className="cat-desc"><strong>Quote after review</strong></div>
+                          ) : cat.base > 0 && (
+                            <div className="cat-desc">
+                              <strong>{cat.pricingMode === 'starting' ? 'From ' : ''}GHS {cat.base}</strong>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1130,6 +1092,7 @@ export default function Dashboard() {
                     <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'1rem' }}>Request details</h2>
                     <ServiceRequestFields
                       category={category}
+                      workflowConfig={selectedWorkflowConfig}
                       details={serviceDetails}
                       onDetailsChange={setServiceDetails}
                       pickup={pickup}
@@ -1192,8 +1155,8 @@ export default function Dashboard() {
                         {[
                           ['Service', category],
                           ['Timing preference', urgency],
-                          ...(requiresDeliveryRoute(category, serviceDetails) ? [['Pickup', pickup], ['Destination', dropoff]] : []),
-                          ...(serviceDetails.serviceLocation ? [[getServiceWorkflow(category).locationLabel || 'Service location', serviceDetails.serviceLocation]] : []),
+                          ...(requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) ? [['Pickup', pickup], ['Destination', dropoff]] : []),
+                          ...(serviceDetails.serviceLocation ? [[getServiceWorkflow(category, selectedWorkflowConfig).locationLabel || 'Service location', serviceDetails.serviceLocation]] : []),
                         ].map(([k,v]) => (
                           <div key={k}>
                             <div style={{ color:'var(--text-muted)', fontSize:'0.68rem', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:'0.15rem' }}>{k}</div>
@@ -1204,7 +1167,7 @@ export default function Dashboard() {
                       {Object.entries(serviceDetails).filter(([key, value]) => value && key !== 'requiresTransport' && key !== 'serviceLocation').map(([key, value]) => (
                         <div key={key} style={{ marginTop:'0.55rem', fontSize:'0.82rem' }}>
                           <span style={{ color:'var(--text-muted)', fontWeight:700 }}>
-                            {getServiceWorkflow(category).fields.find(field => field.name === key)?.label || key}:
+                            {getServiceWorkflow(category, selectedWorkflowConfig).fields.find(field => field.name === key)?.label || key}:
                           </span>{' '}
                           <span style={{ color:'var(--text-main)' }}>{value}</span>
                         </div>

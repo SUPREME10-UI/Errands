@@ -43,8 +43,10 @@ export default function BookNow() {
         const list = await getServices();
         const mapped = list.map(s => ({
           value: s.title,
-          desc: getServiceWorkflow(s.title).description,
-          base: s.basePrice
+          desc: s.workflowConfig?.description || getServiceWorkflow(s.title).description,
+          base: s.basePrice,
+          pricingMode: s.workflowConfig?.pricingMode || 'fixed',
+          workflowConfig: s.workflowConfig
         }));
         const coreServices = coreServiceCategories
           .filter(service => !mapped.some(existing => existing.value === service.title))
@@ -61,6 +63,8 @@ export default function BookNow() {
     };
     loadCategories();
   }, []);
+  const selectedService = categories.find(service => service.value === category);
+  const selectedWorkflowConfig = selectedService?.workflowConfig;
 
   const handleNextStep = () => {
     if (currentStep === 1 && !category) {
@@ -68,7 +72,7 @@ export default function BookNow() {
       return;
     }
     if (currentStep === 2) {
-      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff);
+      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff, selectedWorkflowConfig);
       if (error) {
         showAlert(error);
         return;
@@ -100,8 +104,8 @@ export default function BookNow() {
 
     const data = {
       category,
-      pickupLocation: requiresDeliveryRoute(category, serviceDetails) ? pickup.trim() : '',
-      dropoffLocation: requiresDeliveryRoute(category, serviceDetails) ? dropoff.trim() : '',
+      pickupLocation: requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) ? pickup.trim() : '',
+      dropoffLocation: requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) ? dropoff.trim() : '',
       serviceDetails,
       description,
       urgency,
@@ -248,7 +252,9 @@ export default function BookNow() {
                         <SelectItem key={cat.value} value={cat.value}>
                           <div className="font-semibold text-[var(--text)] flex items-center justify-between gap-4">
                             <span>{cat.value}</span>
-                            {cat.base && <span className="text-xs text-blue-600 font-bold">From GHS {cat.base}</span>}
+                            {cat.pricingMode === 'quote'
+                              ? <span className="text-xs text-blue-600 font-bold">Quote required</span>
+                              : cat.base > 0 && <span className="text-xs text-blue-600 font-bold">{cat.pricingMode === 'starting' ? 'From' : ''} GHS {cat.base}</span>}
                           </div>
                           <div className="text-xs text-[var(--text-light)]">{cat.desc}</div>
                         </SelectItem>
@@ -264,6 +270,7 @@ export default function BookNow() {
                 <h3 className="step-title">Step 2: Request Details</h3>
                 <ServiceRequestFields
                   category={category}
+                  workflowConfig={selectedWorkflowConfig}
                   details={serviceDetails}
                   onDetailsChange={setServiceDetails}
                   pickup={pickup}
@@ -297,11 +304,14 @@ export default function BookNow() {
               <div className="wizard-step-content">
                 <h3 className="step-title">Step 4: Review & Confirm</h3>
                 <div className="service-request-overview" style={{ marginBottom: '1rem' }}>
-                  <h3>{getServiceWorkflow(category).title}</h3>
+                  <h3>{getServiceWorkflow(category, selectedWorkflowConfig).title}</h3>
                   <p>{category}</p>
-                  {requiresDeliveryRoute(category, serviceDetails) && <p>{pickup} → {dropoff}</p>}
-                  {!requiresDeliveryRoute(category, serviceDetails) && serviceDetails.serviceLocation && (
-                    <p>{getServiceWorkflow(category).locationLabel || 'Service location'}: {serviceDetails.serviceLocation}</p>
+                  {selectedService?.pricingMode === 'quote'
+                    ? <p>Pricing: quote after review</p>
+                    : selectedService?.base > 0 && <p>Pricing: {selectedService.pricingMode === 'starting' ? 'from ' : ''}GHS {selectedService.base}</p>}
+                  {requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) && <p>{pickup} → {dropoff}</p>}
+                  {!requiresDeliveryRoute(category, serviceDetails, selectedWorkflowConfig) && serviceDetails.serviceLocation && (
+                    <p>{getServiceWorkflow(category, selectedWorkflowConfig).locationLabel || 'Service location'}: {serviceDetails.serviceLocation}</p>
                   )}
                   {Object.entries(serviceDetails).filter(([key, value]) => value && key !== 'requiresTransport' && key !== 'serviceLocation').map(([key, value]) => (
                     <p key={key}><strong>{key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())}:</strong> {value}</p>

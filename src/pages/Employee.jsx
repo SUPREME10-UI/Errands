@@ -2,26 +2,32 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getOrders, getRiders, getRiderProfilePicture, updateOrder } from '../lib/dbHelper';
+import { getOrders, getRiders, getRiderProfilePicture, getServices, updateOrder } from '../lib/dbHelper';
 import DeliveryMap from '../components/DeliveryMap';
 import AccountSettings from '../components/AccountSettings';
+import ChatForum from '../components/ChatForum';
+import useChatUnreadCount from '../hooks/useChatUnreadCount';
 import MobileSidebarControls from '../components/MobileSidebarControls';
 import RoleNavIcon from '../components/RoleNavIcon';
 import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import PortalLogo from '../components/PortalLogo';
 import RiderAssignmentForm from '../components/RiderAssignmentForm';
-import { getServiceWorkflow, requiresDeliveryRoute } from '../lib/serviceWorkflows';
+import { getServiceWorkflow } from '../lib/serviceWorkflows';
 import './employee.css';
 
 const shortOrderId = id => String(id || '').replace(/^order-/i, '').slice(0, 8);
-const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation)
-  && (!order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails));
+const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation);
 
 export default function Employee() {
   const { userData, currentUser } = useAuth();
+  const { unreadCount: chatUnreadCount, markConversationRead } = useChatUnreadCount(
+    'employee',
+    currentUser?.uid || userData?.uid
+  );
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [riders, setRiders] = useState([]);
+  const [services, setServices] = useState([]);
   const [profilePictureUrl, setProfilePictureUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -44,6 +50,7 @@ export default function Employee() {
       const [orderData, riderData] = await Promise.all([getOrders(), getRiders()]);
       setOrders(orderData);
       setRiders(riderData);
+      setServices(serviceData);
     } catch (error) {
       console.error('Unable to load front desk data:', error);
       notify('Unable to refresh front desk data.', 'danger');
@@ -51,6 +58,15 @@ export default function Employee() {
       setLoading(false);
     }
   }, []);
+  useEffect(() => {
+    getServices().then(setServices).catch(error => {
+      console.error('Unable to load service workflows for front desk:', error);
+    });
+  }, []);
+  const workflowFor = title => getServiceWorkflow(
+    title,
+    services.find(service => service.title.toLowerCase() === String(title || '').toLowerCase())?.workflowConfig
+  );
 
   useEffect(() => {
     loadData();
@@ -183,6 +199,7 @@ export default function Employee() {
           {[
             ['overview', 'Desk Overview', 'LayoutDashboard'],
             ['orders', 'Incoming Orders', 'ClipboardList'],
+            ['chat', 'Chat Forum', 'MessageCircle'],
             ['dispatch', 'Rider Dispatch', 'Truck'],
             ['tracking', 'Rider Tracking', 'MapPin'],
             ['settings', 'Settings', 'Settings'],
@@ -191,12 +208,13 @@ export default function Employee() {
               <button
                 type="button"
                 className={`employee-nav-btn ${activeTab === id ? 'active' : ''}`}
-                aria-label={label}
+                aria-label={id === 'chat' && chatUnreadCount > 0 ? `${label}, ${chatUnreadCount} unread conversations` : label}
                 title={sidebarCollapsed ? label : undefined}
                 onClick={() => { setActiveTab(id); closeMobileMenu(); }}
               >
                 <RoleNavIcon name={icon} size={18} />
                 <span>{label}</span>
+                {id === 'chat' && chatUnreadCount > 0 && <span className="employee-nav-badge">{chatUnreadCount}</span>}
                 {id === 'orders' && pending.length > 0 && <span className="employee-nav-badge">{pending.length}</span>}
                 {id === 'tracking' && liveOrders.length > 0 && <span className="employee-nav-badge">{liveOrders.length}</span>}
               </button>
@@ -211,8 +229,10 @@ export default function Employee() {
       <main className="employee-content">
         <div className="employee-header">
           <div>
-            <h1>{activeTab === 'overview' ? 'Front Desk Overview' : activeTab === 'orders' ? 'Incoming Orders' : activeTab === 'dispatch' ? 'Rider Dispatch' : activeTab === 'settings' ? 'Account Settings' : 'Rider Tracking'}</h1>
-            <p>{activeTab === 'tracking'
+            <h1>{activeTab === 'overview' ? 'Front Desk Overview' : activeTab === 'orders' ? 'Incoming Orders' : activeTab === 'chat' ? 'Chat Forum' : activeTab === 'dispatch' ? 'Rider Dispatch' : activeTab === 'settings' ? 'Account Settings' : 'Rider Tracking'}</h1>
+            <p>{activeTab === 'chat'
+              ? 'Respond to clients and coordinate with assigned riders in shared order conversations.'
+              : activeTab === 'tracking'
               ? 'Follow active delivery routes and monitor rider GPS updates as they happen.'
               : activeTab === 'settings'
                 ? 'Manage your profile information, photo, and account security.'
@@ -222,6 +242,13 @@ export default function Employee() {
         </div>
 
         {activeTab === 'settings' && <AccountSettings variant="employee" />}
+        {activeTab === 'chat' && (
+          <ChatForum
+            role="employee"
+            displayName={userData?.name || currentUser?.displayName || 'Front Desk'}
+            onConversationRead={markConversationRead}
+          />
+        )}
 
         {activeTab === 'overview' && (
           <>
@@ -244,7 +271,7 @@ export default function Employee() {
                           <td>{order.category}</td>
                           <td>{hasDeliveryRoute(order)
                             ? `${order.pickupLocation} → ${order.dropoffLocation}`
-                            : order.serviceDetails?.serviceLocation || getServiceWorkflow(order.category).title}</td>
+                            : order.serviceDetails?.serviceLocation || workflowFor(order.category).title}</td>
                           <td>{order.status || 'Pending Assignment'}</td>
                           <td>{hasDeliveryRoute(order) ? (
                             <button className="btn btn-primary btn-sm" onClick={() => { setDispatchOrderId(order.id); setActiveTab('dispatch'); }}>Assign rider</button>
@@ -401,12 +428,16 @@ export default function Employee() {
                         <div>{order.category}</div>
                         {!hasDeliveryRoute(order) && order.serviceDetails && (
                           <small>
-                            {getServiceWorkflow(order.category).fields
+                            {workflowFor(order.category).fields
                               .filter(field => order.serviceDetails[field.name])
                               .map(field => `${field.label}: ${order.serviceDetails[field.name]}`)
                               .join(' · ')}
                           </small>
                         )}
+                        <details>
+                          <summary>Handling steps</summary>
+                          <ol>{workflowFor(order.category).steps.map(step => <li key={step}>{step}</li>)}</ol>
+                        </details>
                       </td>
                       <td>{order.status || 'Pending Assignment'}</td>
                       <td>

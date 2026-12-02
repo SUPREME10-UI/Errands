@@ -163,8 +163,9 @@ export const saveService = async (service) => {
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(service)
   });
-  if (!res.ok) throw new Error('Failed to save service');
-  return await res.json();
+  const result = await readApiJson(res, 'Failed to save service.');
+  if (!res.ok) throw new Error(result.error || 'Failed to save service.');
+  return result;
 };
 
 export const deleteService = async (id) => {
@@ -933,4 +934,26 @@ export const getMessages = async (orderId) => {
     console.error("Error fetching messages:", error);
     throw error;
   }
+};
+
+export const getLatestChatMessages = async () => {
+  if (isDemo) {
+    const orders = await getOrders();
+    return orders.map(order => {
+      const messages = JSON.parse(localStorage.getItem(`demo_chat_${order.id}`) || '[]');
+      const sortedMessages = messages.slice().sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      const latest = sortedMessages[sortedMessages.length - 1];
+      return {
+        orderId: order.id,
+        id: latest?.id || null,
+        senderType: latest?.senderType || null,
+        createdAt: latest?.createdAt || null,
+      };
+    });
+  }
+
+  const headers = await getAuthHeaders();
+  const response = await fetch('/api/chat/latest', { headers });
+  if (!response.ok) throw new Error('Failed to fetch latest chat messages');
+  return response.json();
 };

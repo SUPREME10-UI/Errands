@@ -76,3 +76,51 @@ test('select fields reject values outside their offered options', () => {
     'Please choose a valid option for what property support is needed?.'
   );
 });
+
+test('admin-designed workflow controls booking fields and required transport locations', () => {
+  const workflow = {
+    handlingTitle: 'Furniture delivery',
+    description: 'Move customer furniture.',
+    locationMode: 'route',
+    locationLabel: 'Delivery address',
+    locationPrompt: 'Provide both addresses.',
+    fields: [
+      {
+        name: 'itemType',
+        label: 'Item type',
+        type: 'select',
+        required: true,
+        options: ['Chair', 'Table']
+      }
+    ],
+    steps: ['Confirm item', 'Arrange delivery'],
+    note: ''
+  };
+
+  assert.equal(getServiceWorkflow('Custom Furniture Service', workflow).title, 'Furniture delivery');
+  assert.equal(validateServiceRequest('Custom Furniture Service', {}, '', '', workflow), 'Please provide: Item type.');
+  assert.equal(
+    validateServiceRequest('Custom Furniture Service', { itemType: 'Sofa' }, 'Pickup', 'Destination', workflow),
+    'Please choose a valid option for item type.'
+  );
+  assert.equal(
+    validateServiceRequest('Custom Furniture Service', { itemType: 'Chair' }, '', '', workflow),
+    'Please provide both pickup and destination locations for this transport request.'
+  );
+  assert.equal(
+    validateServiceRequest('Custom Furniture Service', { itemType: 'Chair' }, 'Pickup', 'Destination', workflow),
+    ''
+  );
+  assert.equal(requiresDeliveryRoute('Custom Furniture Service', { itemType: 'Chair' }, workflow), true);
+});
+
+test('admin-designed no-location workflow does not require route fields', () => {
+  const workflow = {
+    locationMode: 'none',
+    fields: [],
+    steps: ['Review request']
+  };
+
+  assert.equal(validateServiceRequest('Remote consultation', {}, '', '', workflow), '');
+  assert.equal(requiresDeliveryRoute('Remote consultation', {}, workflow), false);
+});

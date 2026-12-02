@@ -19,10 +19,10 @@ The login screen includes demo shortcuts. In demo mode the client derives a mock
 
 | Role | Main capabilities |
 | --- | --- |
-| Customer (`user`) | Create a profile, submit service-specific requests, view own requests, use order chat, view permitted delivery tracking, and confirm a delivery as complete. |
-| Front desk employee (`employee`) | Review incoming requests, start coordination for non-delivery services, assign riders to transport requests, and track active delivery routes. |
-| Rider (`rider`) | View assigned deliveries, accept and progress work, set availability, share GPS while in transit, and message customers. |
-| Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, contact messages, and the staff activity log. |
+| Customer (`user`) | Create a profile, submit service-specific requests, view own requests, use the order-scoped Chat Forum, view permitted delivery tracking, and confirm a delivery as complete. |
+| Front desk employee (`employee`) | Review incoming requests, reply to clients in the Chat Forum, start coordination for non-delivery services, assign riders to transport requests, and track active delivery routes. |
+| Rider (`rider`) | View assigned deliveries, use the Chat Forum for assigned orders, accept and progress work, set availability, and share GPS while in transit. |
+| Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, join Chat Forum conversations, manage contact messages, and review the staff activity log. |
 
 The frontend redirects users to role-appropriate portals, but the API also checks the Firebase token and the role stored in MySQL. Client-side route protection is not the authorization boundary.
 
@@ -115,10 +115,11 @@ The admin portal has the following sections:
 - **Orders Management:** search/filter, inspect, update, assign, and delete orders.
 - **Rider Dispatch:** queue of work awaiting dispatch.
 - **Delivery Tracking:** current delivery map and location.
-- **Services & Pricing:** create, edit, and delete catalogue entries.
-- **Front Desk & Riders:** create/edit/delete staff profiles and send password setup links.
+- **Services & Pricing:** design service offerings with fixed, starting, or quote-based pricing; custom customer booking questions; location requirements; and ordered handling steps. The same saved workflow drives customer booking validation and is shown to staff managing a request.
+- **Front Desk & Riders:** create/edit/delete staff profiles, enter a rider's free-text vehicle type or model, and send password setup links.
 - **Staff Activity Log:** staff sign-ins, duty changes, delivery activity, timestamps, and durations.
 - **Clients & System Users:** view accounts and change roles.
+- **Chat Forum:** join shared order conversations with clients, front desk staff, and assigned riders.
 - **Contact Inquiries:** review, update, publish eligible testimonials, and delete messages.
 - **Settings:** update the administrator's own profile, photo, and password.
 
@@ -132,15 +133,15 @@ The admin portal has the following sections:
 4. Users can change their profile photo from Settings (or the client dashboard sidebar); it is resized in the browser and stored in MySQL.
 5. Password changes reauthenticate with Firebase; non-password sign-in providers receive a Firebase password-reset email option. Passwords are never stored in MySQL.
 6. On sign-in, the client fetches the profile and routes the user to the portal matching the MySQL role.
-7. The customer selects a service and completes its specific intake fields and handling notes.
+7. The customer selects a service, reviews its price style and handling steps, and completes the admin-designed intake fields.
 8. The server validates the service-specific details and route requirement, then writes the request and its JSON `service_details` to `orders` with `Pending Assignment`.
 9. Coordination-only requests are reviewed and progressed by front desk staff without courier assignment or delivery tracking.
 10. Requests that require collection or transport include pickup and destination locations and can be dispatched to a rider.
-11. The customer can track status, view permitted delivery location, chat, and confirm completion while a transport request is out for delivery.
+11. The customer can track request status and use the Chat Forum to communicate with front desk staff and, when assigned, the rider. Customers can confirm completion while a transport request is out for delivery.
 
 ### Staff provisioning
 
-1. An administrator creates a front desk or rider profile, including email, type, status, Ghana Card number, and an optional JPEG, PNG, or WebP profile photo. The photo source menu can open a live camera preview for taking a picture or a file picker for uploading one.
+1. An administrator creates a front desk or rider profile, including email, type, status, Ghana Card number, and an optional JPEG, PNG, or WebP profile photo. Rider vehicle type/model is a free-text field. Ghana Card numbers are stored as `GHA-123456789-0`; input may omit separators or include spaces and is normalized before saving. The photo source menu can open a live camera preview for taking a picture or a file picker for uploading one.
 2. The server creates or associates a Firebase Auth login, writes the application profile in `users` and the staff record in `riders`, and emails a Firebase password setup link.
 3. Passwords are not stored in MySQL. The admin can send another setup link from the staff edit workflow.
 4. The profile photo is resized in the browser and stored in MySQL. Admins can view it when editing a staff record; the signed-in employee or rider can view their own photo in their portal.
@@ -161,7 +162,8 @@ Typical status values include `Pending Assignment`, `Order Ready`, `Assigned`, `
 - The rider must grant browser location permission. The client samples GPS via the browser Geolocation API and uploads no more often than every 15 seconds while the order is out for delivery.
 - Authorized clients/staff poll location approximately every 10 seconds. A location timestamp is treated as fresh for 60 seconds by the UI.
 - The server only accepts location changes from the rider linked to the active assignment and returns no coordinates after transit ends.
-- Chat is order-scoped and limited to 2,000 characters per message. The server derives sender role from the authenticated account.
+- The standalone Chat Forum uses one shared conversation per order. The client, front desk, admin, and assigned rider can view and send messages in that order's conversation; a rider only sees conversations for deliveries assigned to them.
+- Chat messages are limited to 2,000 characters. The server checks order access and derives sender role from the authenticated account.
 
 ### Staff audit
 
@@ -186,8 +188,8 @@ All paths below are relative to the application origin. Protected endpoints requ
 | `GET /api/users` | Admin | List profiles. |
 | `PUT /api/users/:uid/role` | Admin | Change a user's application role. |
 | `POST /api/location/reverse` | Public, user initiated | Convert browser coordinates to a place name using OpenStreetMap Nominatim; requests are rate limited and cached. |
-| `GET /api/services` | Public | Read catalogue and base prices. |
-| `POST /api/services` | Admin | Create/update a service. |
+| `GET /api/services` | Public | Read the catalogue, pricing mode, and saved customer-form/location/handling workflow configuration. |
+| `POST /api/services` | Admin | Create/update a service and its validated pricing and workflow configuration. |
 | `DELETE /api/services/:id` | Admin | Delete a service. |
 | `GET /api/orders` | Signed-in user | List orders according to role: customer-owned, rider-assigned, or staff-wide. |
 | `POST /api/orders` | Customer or admin | Create an order. |
@@ -224,7 +226,7 @@ The standalone schema is [database/schema.sql](../database/schema.sql). Select/c
 | Table | Contents |
 | --- | --- |
 | `users` | Firebase UID (primary key), email, role, name, phone, address, optional profile photo and MIME type, creation timestamp. |
-| `services` | Service ID (primary key), title, badge, description, icon, base price, JSON bullets, creation timestamp. |
+| `services` | Service ID (primary key), title, badge, description, icon, base price, JSON bullets, JSON workflow configuration (pricing mode, booking questions, location rules and handling steps), creation timestamp. |
 | `orders` | Order ID (primary key), service category, optional pickup/drop-off route, JSON service-specific details, instructions, urgency, client contact, user ID, status, optional rider and vehicle details, GPS coordinates/update time, creation timestamp. |
 | `riders` | Staff ID (primary key), name, email, phone, vehicle/plate/color, availability status, staff type, Ghana Card number, optional profile photo and MIME type, creation timestamp. Both rider and front desk profiles are stored here. |
 | `staff_activity_logs` | Auto-increment activity ID, staff identifiers/contact/type, event and summary, optional order reference, start/end/duration, unique session ID, and heartbeat timestamp. |

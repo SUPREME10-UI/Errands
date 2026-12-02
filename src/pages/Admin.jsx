@@ -27,15 +27,17 @@ import RoleNavIcon from '../components/RoleNavIcon';
 import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import RiderAssignmentForm from '../components/RiderAssignmentForm';
 import AccountSettings from '../components/AccountSettings';
+import ChatForum from '../components/ChatForum';
+import useChatUnreadCount from '../hooks/useChatUnreadCount';
 import { auth } from '../firebaseConfig';
 import { isDemoMode as isDemo } from '../lib/runtimeMode';
 import { createProfilePictureDataUrl } from '../lib/profilePicture';
-import { getServiceWorkflow, requiresDeliveryRoute } from '../lib/serviceWorkflows';
+import { normalizeGhanaCardNumber } from '../lib/ghanaCard';
+import { createWorkflowConfig, getServiceWorkflow } from '../lib/serviceWorkflows';
 import '../components/service-request-fields.css';
 import './admin.css';
 
-const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation)
-  && (!order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails));
+const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation);
 
 /* ── Lucide-style inline SVG icons ─────────────────── */
 const Icon = ({ name, size = 18 }) => {
@@ -222,6 +224,7 @@ function ConfirmDialog({ open, message, onConfirm, onCancel }) {
 function OrdersTab({ triggerToast }) {
   const [orders, setOrders] = useState([]);
   const [riders, setRiders] = useState([]);
+  const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
@@ -241,9 +244,8 @@ function OrdersTab({ triggerToast }) {
 
   const fetchOrders = useCallback(async () => {
     try {
-      const list = await getOrders();
+      const [list, ridersList] = await Promise.all([getOrders(), getRiders()]);
       setOrders(list);
-      const ridersList = await getRiders();
       setRiders(ridersList);
       setLoadError('');
     } catch (err) {
@@ -253,6 +255,15 @@ function OrdersTab({ triggerToast }) {
       setLoading(false);
     }
   }, []);
+  useEffect(() => {
+    getServices().then(setServices).catch(error => {
+      console.error('Unable to load service workflows for order management:', error);
+    });
+  }, []);
+  const workflowFor = title => getServiceWorkflow(
+    title,
+    services.find(service => service.title.toLowerCase() === String(title || '').toLowerCase())?.workflowConfig
+  );
 
   useEffect(() => {
     fetchOrders();
@@ -468,7 +479,7 @@ function OrdersTab({ triggerToast }) {
                         ) : (
                           <div>
                             {order.serviceDetails?.serviceLocation
-                              || getServiceWorkflow(order.category).locationLabel
+                              || workflowFor(order.category).locationLabel
                               || 'Coordinated service'}
                           </div>
                         )}
@@ -519,9 +530,9 @@ function OrdersTab({ triggerToast }) {
             {selectedOrder && (
               <div className="service-request-overview" style={{ marginBottom: '1.25rem' }}>
                 <span className="service-request-kicker">REQUEST DETAILS</span>
-                <h3>{getServiceWorkflow(selectedOrder.category).title}</h3>
+                <h3>{workflowFor(selectedOrder.category).title}</h3>
                 <p>{selectedOrder.description}</p>
-                {getServiceWorkflow(selectedOrder.category).fields
+                {workflowFor(selectedOrder.category).fields
                   .filter(field => selectedOrder.serviceDetails?.[field.name])
                   .map(field => (
                     <p key={field.name}>
@@ -530,10 +541,14 @@ function OrdersTab({ triggerToast }) {
                   ))}
                 {selectedOrder.serviceDetails?.serviceLocation && (
                   <p>
-                    <strong>{getServiceWorkflow(selectedOrder.category).locationLabel || 'Service location'}:</strong>{' '}
+                    <strong>{workflowFor(selectedOrder.category).locationLabel || 'Service location'}:</strong>{' '}
                     {selectedOrder.serviceDetails.serviceLocation}
                   </p>
                 )}
+                <strong>Handling steps</strong>
+                <ol>
+                  {workflowFor(selectedOrder.category).steps.map(step => <li key={step}>{step}</li>)}
+                </ol>
               </div>
             )}
 
@@ -638,9 +653,9 @@ function OrdersTab({ triggerToast }) {
             ) : (
               <div className="service-request-overview" style={{ alignSelf: 'stretch', flex: 1 }}>
                 <span className="service-request-kicker">COORDINATION WORKFLOW</span>
-                <h3>{selectedOrder ? getServiceWorkflow(selectedOrder.category).title : 'Service request'}</h3>
+                <h3>{selectedOrder ? workflowFor(selectedOrder.category).title : 'Service request'}</h3>
                 <p>Review the request scope, confirm responsibilities and costs with the client, then coordinate the approved work and share an update.</p>
-                {selectedOrder && getServiceWorkflow(selectedOrder.category).steps.map((step, index) => (
+                {selectedOrder && workflowFor(selectedOrder.category).steps.map((step, index) => (
                   <p key={step}><strong>{index + 1}.</strong> {step}</p>
                 ))}
               </div>
@@ -739,7 +754,15 @@ function TrackingTab() {
 const ICON_OPTIONS = ['Briefcase', 'Truck', 'Plane', 'ShoppingCart', 'Home', 'FileText', 'Camera', 'Wrench', 'Package', 'Mail'];
 const BADGE_OPTIONS = ['Corporate', 'Logistics', 'Support', 'Personal', 'Property', 'Compliance', 'Inspections', 'Premium'];
 
-const emptyService = { title: '', badge: 'Corporate', desc: '', iconName: 'Briefcase', basePrice: 50, bullets: ['', '', ''] };
+const createEmptyService = () => ({
+  title: '',
+  badge: 'Corporate',
+  desc: '',
+  iconName: 'Briefcase',
+  basePrice: 50,
+  bullets: ['', '', ''],
+  workflowConfig: { ...createWorkflowConfig(''), pricingMode: 'starting' }
+});
 
 function DispatchTab({ triggerToast }) {
   const [orders, setOrders] = useState([]);
@@ -841,7 +864,7 @@ function ServicesTab({ triggerToast }) {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingService, setEditingService] = useState(null);
-  const [form, setForm] = useState(emptyService);
+  const [form, setForm] = useState(createEmptyService);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
@@ -861,7 +884,7 @@ function ServicesTab({ triggerToast }) {
 
   const openAddModal = () => {
     setEditingService(null);
-    setForm({ ...emptyService, bullets: ['', '', ''] });
+    setForm(createEmptyService());
     setModalOpen(true);
   };
 
@@ -870,18 +893,61 @@ function ServicesTab({ triggerToast }) {
     setForm({
       ...svc,
       bullets: svc.bullets?.length ? [...svc.bullets] : ['', '', ''],
+      workflowConfig: {
+        ...createWorkflowConfig(svc.title),
+        ...(svc.workflowConfig || {}),
+        pricingMode: svc.workflowConfig?.pricingMode || 'fixed',
+        fields: (svc.workflowConfig?.fields || createWorkflowConfig(svc.title).fields)
+          .map(field => ({ ...field, options: [...(field.options || [])] })),
+        steps: [...(svc.workflowConfig?.steps || createWorkflowConfig(svc.title).steps)]
+      },
     });
     setModalOpen(true);
   };
 
   const handleSave = async () => {
     if (!form.title.trim()) { triggerToast('Service title is required.', 'danger'); return; }
+    const workflow = form.workflowConfig;
+    if (!workflow.steps.some(step => step.trim())) {
+      triggerToast('Add at least one service handling step.', 'danger');
+      return;
+    }
+    const fieldNames = workflow.fields.map(field => field.name.trim());
+    if (fieldNames.some(name => !/^[a-zA-Z][a-zA-Z0-9]*$/.test(name))
+      || new Set(fieldNames).size !== fieldNames.length) {
+      triggerToast('Each customer question needs a unique field key using letters and numbers only.', 'danger');
+      return;
+    }
+    if (workflow.fields.some(field => !field.label.trim())) {
+      triggerToast('Add a label for each customer question.', 'danger');
+      return;
+    }
+    if (workflow.fields.some(field => field.type === 'select' && !field.options.some(option => option.trim()))) {
+      triggerToast('Add at least one choice for every dropdown question.', 'danger');
+      return;
+    }
+    if (workflow.fields.length > 20 || workflow.steps.length > 20
+      || workflow.fields.some(field => field.type === 'select' && field.options.length > 30)) {
+      triggerToast('Use up to 20 questions and handling steps, and up to 30 choices per dropdown.', 'danger');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         ...form,
-        basePrice: Number(form.basePrice) || 0,
+        basePrice: workflow.pricingMode === 'quote' ? 0 : Number(form.basePrice) || 0,
         bullets: form.bullets.filter(b => b.trim()),
+        workflowConfig: {
+          ...workflow,
+          description: form.desc.trim(),
+          fields: workflow.fields.map(field => ({
+            ...field,
+            name: field.name.trim(),
+            label: field.label.trim(),
+            options: field.type === 'select' ? field.options.map(option => option.trim()).filter(Boolean) : []
+          })),
+          steps: workflow.steps.map(step => step.trim()).filter(Boolean)
+        },
         id: editingService?.id,
       };
       await saveService(payload);
@@ -889,7 +955,7 @@ function ServicesTab({ triggerToast }) {
       setModalOpen(false);
       loadServices();
     } catch (err) {
-      triggerToast('Failed to save service.', 'danger');
+      triggerToast(err.message || 'Failed to save service.', 'danger');
     } finally {
       setSaving(false);
     }
@@ -911,6 +977,27 @@ function ServicesTab({ triggerToast }) {
     const bullets = [...form.bullets];
     bullets[i] = val;
     setForm(f => ({ ...f, bullets }));
+  };
+  const updateWorkflow = updates => {
+    setForm(current => ({
+      ...current,
+      workflowConfig: { ...current.workflowConfig, ...updates }
+    }));
+  };
+  const updateWorkflowField = (index, updates) => {
+    const fields = [...form.workflowConfig.fields];
+    fields[index] = { ...fields[index], ...updates };
+    updateWorkflow({ fields });
+  };
+  const updateWorkflowStep = (index, value) => {
+    const steps = [...form.workflowConfig.steps];
+    steps[index] = value;
+    updateWorkflow({ steps });
+  };
+  const pricingLabel = service => {
+    const mode = service.workflowConfig?.pricingMode || 'fixed';
+    if (mode === 'quote') return 'Custom quote';
+    return `GHS ${service.basePrice}${mode === 'starting' ? ' starting from' : ' fixed fee'}`;
   };
 
   return (
@@ -960,8 +1047,7 @@ function ServicesTab({ triggerToast }) {
                 )}
                 <div className="service-item-price" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
                   <div>
-                    <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>GHS {svc.basePrice}</strong>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '0.35rem' }}>base price</span>
+                    <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{pricingLabel(svc)}</strong>
                   </div>
                   <button className="btn btn-secondary btn-sm" onClick={() => openEditModal(svc)}>
                     Change Price
@@ -975,10 +1061,10 @@ function ServicesTab({ triggerToast }) {
 
       {/* Add/Edit Modal */}
       <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={() => setModalOpen(false)}>
-        <div className="admin-modal" style={{ maxWidth: 580 }} onClick={e => e.stopPropagation()}>
+        <div className="admin-modal" style={{ maxWidth: 820, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
           <button className="admin-modal-close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
-          <h2>{editingService ? 'Edit Service & Pricing' : 'Add New Service'}</h2>
-          <p className="modal-subtitle">{editingService ? 'Update pricing and service description.' : 'Set up a new service with custom pricing.'}</p>
+          <h2>{editingService ? 'Design Service' : 'Design a New Service'}</h2>
+          <p className="modal-subtitle">Set the price, what customers will be asked, and the steps your team will follow.</p>
 
           <div className="form-row">
             <div className="form-group">
@@ -1019,22 +1105,154 @@ function ServicesTab({ triggerToast }) {
               </Select>
             </div>
             <div className="form-group">
-              <label className="form-label">Base Price (GHS) *</label>
-              <input 
-                className="form-input" 
-                type="number" 
-                min="0" 
-                value={form.basePrice} 
-                onChange={e => setForm(f => ({ ...f, basePrice: e.target.value }))} 
+              <label className="form-label">Pricing style</label>
+              <Select value={form.workflowConfig.pricingMode} onValueChange={pricingMode => updateWorkflow({ pricingMode })}>
+                <SelectTrigger className="form-select"><SelectValue placeholder="Choose pricing style" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">Fixed service price</SelectItem>
+                  <SelectItem value="starting">Starting price (final quote after review)</SelectItem>
+                  <SelectItem value="quote">Quote required before work</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {form.workflowConfig.pricingMode !== 'quote' && (
+            <div className="form-group">
+              <label className="form-label">
+                {form.workflowConfig.pricingMode === 'starting' ? 'Starting Price (GHS) *' : 'Fixed Price (GHS) *'}
+              </label>
+              <input
+                className="form-input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.basePrice}
+                onChange={e => setForm(current => ({ ...current, basePrice: e.target.value }))}
                 style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--primary)' }}
               />
             </div>
-          </div>
+          )}
 
           <div className="form-group">
             <label className="form-label">Description</label>
             <textarea className="form-textarea" rows={3} placeholder="Short description of the service…" value={form.desc} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))} />
           </div>
+
+          <section className="staff-type-details" aria-labelledby="service-intake-heading">
+            <div className="staff-type-details-heading">
+              <h3 id="service-intake-heading">Customer request form</h3>
+              <p>Design the questions customers answer when booking this service.</p>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label">Location requirements</label>
+                <Select value={form.workflowConfig.locationMode} onValueChange={locationMode => updateWorkflow({ locationMode })}>
+                  <SelectTrigger className="form-select"><SelectValue placeholder="Choose location rules" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No location needed</SelectItem>
+                    <SelectItem value="single">One required service location</SelectItem>
+                    <SelectItem value="optional-single">One optional service location</SelectItem>
+                    <SelectItem value="route">Required pickup and destination</SelectItem>
+                    <SelectItem value="optional-route">Ask if pickup/delivery is needed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {(form.workflowConfig.locationMode === 'single' || form.workflowConfig.locationMode === 'optional-single') && (
+                <div className="form-group">
+                  <label className="form-label">Location field label</label>
+                  <input className="form-input" value={form.workflowConfig.locationLabel || ''} onChange={e => updateWorkflow({ locationLabel: e.target.value })} placeholder="e.g. Property address" maxLength={120} />
+                </div>
+              )}
+            </div>
+            {form.workflowConfig.locationMode !== 'none' && (
+              <div className="form-group">
+                <label className="form-label">Location instructions</label>
+                <input className="form-input" value={form.workflowConfig.locationPrompt || ''} onChange={e => updateWorkflow({ locationPrompt: e.target.value })} placeholder="Explain what location details customers should provide" maxLength={500} />
+              </div>
+            )}
+            <div className="form-group">
+              <div className="staff-type-details-heading">
+                <h3>Custom questions</h3>
+                <p>Choose the question type and whether an answer is required.</p>
+              </div>
+              {form.workflowConfig.fields.map((field, index) => (
+                <div key={`${field.name}-${index}`} className="admin-card" style={{ padding: '0.85rem', marginBottom: '0.65rem' }}>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label">Question label</label>
+                      <input className="form-input" value={field.label} onChange={e => updateWorkflowField(index, { label: e.target.value })} maxLength={120} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Field key</label>
+                      <input className="form-input" value={field.name} onChange={e => updateWorkflowField(index, { name: e.target.value })} maxLength={64} />
+                    </div>
+                  </div>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label">Answer type</label>
+                      <Select value={field.type} onValueChange={type => updateWorkflowField(index, { type, options: type === 'select' ? (field.options.length ? field.options : ['']) : [] })}>
+                        <SelectTrigger className="form-select"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="text">Short text</SelectItem>
+                          <SelectItem value="textarea">Long text</SelectItem>
+                          <SelectItem value="number">Number / budget</SelectItem>
+                          <SelectItem value="date">Date</SelectItem>
+                          <SelectItem value="select">Dropdown choices</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <label className="service-request-route-toggle" style={{ alignSelf: 'center' }}>
+                      <input type="checkbox" checked={Boolean(field.required)} onChange={e => updateWorkflowField(index, { required: e.target.checked })} />
+                      <span>Required</span>
+                    </label>
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => updateWorkflow({ fields: form.workflowConfig.fields.filter((_, fieldIndex) => fieldIndex !== index) })}>Remove question</button>
+                  </div>
+                  {field.type === 'select' && (
+                    <div className="form-group">
+                      <label className="form-label">Dropdown choices (one per line)</label>
+                      <textarea className="form-textarea" rows={3} value={field.options.join('\n')} onChange={e => updateWorkflowField(index, { options: e.target.value.split('\n') })} placeholder={'Option one\nOption two'} />
+                    </div>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={form.workflowConfig.fields.length >= 20}
+                onClick={() => updateWorkflow({ fields: [...form.workflowConfig.fields, { name: `question${form.workflowConfig.fields.length + 1}`, label: '', type: 'text', required: false, options: [] }] })}
+              >
+                <Icon name="Plus" size={14} /> Add customer question
+              </button>
+            </div>
+          </section>
+
+          <section className="staff-type-details" aria-labelledby="service-handling-heading">
+            <div className="staff-type-details-heading">
+              <h3 id="service-handling-heading">How your team handles it</h3>
+              <p>Write the service process in the order it should happen.</p>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Process title</label>
+              <input className="form-input" value={form.workflowConfig.handlingTitle || ''} onChange={e => updateWorkflow({ handlingTitle: e.target.value })} placeholder="e.g. Property inspection process" maxLength={120} />
+            </div>
+            {form.workflowConfig.steps.map((step, index) => (
+              <div className="form-row" key={`step-${index}`}>
+                <div className="form-group">
+                  <label className="form-label">Step {index + 1}</label>
+                  <input className="form-input" value={step} onChange={e => updateWorkflowStep(index, e.target.value)} placeholder="Describe what happens at this stage" maxLength={500} />
+                </div>
+                <button type="button" className="btn btn-danger btn-sm" style={{ alignSelf: 'center' }} disabled={form.workflowConfig.steps.length === 1} onClick={() => updateWorkflow({ steps: form.workflowConfig.steps.filter((_, stepIndex) => stepIndex !== index) })}>Remove</button>
+              </div>
+            ))}
+            <button type="button" className="btn btn-secondary btn-sm" disabled={form.workflowConfig.steps.length >= 20} onClick={() => updateWorkflow({ steps: [...form.workflowConfig.steps, ''] })}>
+              <Icon name="Plus" size={14} /> Add handling step
+            </button>
+            <div className="form-group" style={{ marginTop: '0.75rem' }}>
+              <label className="form-label">Additional note (optional)</label>
+              <textarea className="form-textarea" rows={2} value={form.workflowConfig.note || ''} onChange={e => updateWorkflow({ note: e.target.value })} maxLength={1000} />
+            </div>
+          </section>
 
           <div className="form-group">
             <label className="form-label">Key Features / Bullets (up to 3)</label>
@@ -1093,7 +1311,7 @@ function EmployeesTab({ triggerToast }) {
     phone: '',
     ghanaCardNumber: '',
     staffType: 'rider',
-    vehicleType: 'Motorcycle',
+    vehicleType: '',
     plate: '',
     color: '',
     status: 'active',
@@ -1194,7 +1412,7 @@ function EmployeesTab({ triggerToast }) {
 
   const openAddModal = () => {
     setEditingRider(null);
-    setForm({ name: '', email: '', phone: '', ghanaCardNumber: '', staffType: 'rider', vehicleType: 'Motorcycle', plate: '', color: '', status: 'active', profilePicture: '' });
+    setForm({ name: '', email: '', phone: '', ghanaCardNumber: '', staffType: 'rider', vehicleType: '', plate: '', color: '', status: 'active', profilePicture: '' });
     setModalOpen(true);
   };
 
@@ -1206,7 +1424,7 @@ function EmployeesTab({ triggerToast }) {
       phone: r.phone || '',
       ghanaCardNumber: r.ghanaCardNumber || '',
       staffType: r.staffType || 'rider',
-      vehicleType: r.vehicleType || 'Motorcycle',
+      vehicleType: r.vehicleType || '',
       plate: r.plate || '',
       color: r.color || '',
       status: r.status || 'active',
@@ -1281,14 +1499,19 @@ function EmployeesTab({ triggerToast }) {
       triggerToast(`${form.staffType === 'employee' ? 'Front desk employee' : 'Rider'} name, email and phone are required.`, 'danger');
       return;
     }
-    const ghanaCardNumber = form.ghanaCardNumber.trim().toUpperCase();
-    if (!/^GHA-\d{9}-\d$/.test(ghanaCardNumber)) {
-      triggerToast('Enter a valid Ghana Card number in the format GHA-XXXXXXXXX-X.', 'danger');
+    const ghanaCardNumber = normalizeGhanaCardNumber(form.ghanaCardNumber);
+    if (!ghanaCardNumber) {
+      triggerToast('Enter a Ghana Card number like GHA-123456789-0 (9 digits, then 1 digit).', 'danger');
       return;
     }
     setSavingStaff(true);
     try {
-      const savedStaff = await saveRider({ ...form, ghanaCardNumber, id: editingRider?.id });
+      const savedStaff = await saveRider({
+        ...form,
+        vehicleType: form.vehicleType.trim(),
+        ghanaCardNumber,
+        id: editingRider?.id
+      });
       if (editingRider) {
         triggerToast('Staff member updated!', 'success');
       } else if (isDemo) {
@@ -1517,7 +1740,7 @@ function EmployeesTab({ triggerToast }) {
                 onValueChange={staffType => setForm(current => ({
                   ...current,
                   staffType,
-                  vehicleType: staffType === 'rider' ? current.vehicleType || 'Motorcycle' : '',
+                  vehicleType: staffType === 'rider' ? current.vehicleType : '',
                   plate: staffType === 'rider' ? current.plate : '',
                   color: staffType === 'rider' ? current.color : '',
                 }))}
@@ -1679,8 +1902,7 @@ function EmployeesTab({ triggerToast }) {
               placeholder="GHA-123456789-0"
               value={form.ghanaCardNumber}
               onChange={e => setForm(f => ({ ...f, ghanaCardNumber: e.target.value.toUpperCase() }))}
-              maxLength={15}
-              pattern="GHA-[0-9]{9}-[0-9]"
+              maxLength={24}
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
@@ -1688,7 +1910,7 @@ function EmployeesTab({ triggerToast }) {
               aria-describedby="staff-ghana-card-hint"
             />
             <small id="staff-ghana-card-hint" className="staff-sensitive-field-hint">
-              Required for all staff. Visible only to admins.
+              Example: GHA-123456789-0. Enter 9 digits followed by a hyphen and the final digit. Spaces or omitted hyphens are normalized.
             </small>
           </div>
 
@@ -1700,19 +1922,16 @@ function EmployeesTab({ triggerToast }) {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label className="form-label">Vehicle Type</label>
-                  <Select value={form.vehicleType} onValueChange={vehicleType => setForm(f => ({ ...f, vehicleType }))}>
-                    <SelectTrigger className="form-select">
-                      <SelectValue placeholder="Select Vehicle" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Motorcycle">Motorcycle</SelectItem>
-                      <SelectItem value="Car">Car</SelectItem>
-                      <SelectItem value="Van">Van</SelectItem>
-                      <SelectItem value="Tricycle">Tricycle</SelectItem>
-                      <SelectItem value="Bicycle">Bicycle</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <label className="form-label" htmlFor="staff-vehicle-type">Vehicle / Car Type</label>
+                  <input
+                    className="form-input"
+                    id="staff-vehicle-type"
+                    name="vehicleType"
+                    placeholder="e.g. Toyota Corolla, Honda Fit, Motorcycle"
+                    value={form.vehicleType}
+                    onChange={e => setForm(f => ({ ...f, vehicleType: e.target.value }))}
+                    maxLength={80}
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Plate / Registration</label>
@@ -2136,57 +2355,137 @@ function ContactTab({ triggerToast, setBadgeCount }) {
   );
 }
 
-function OverviewTab({ onNavigate, triggerToast }) {
+function OverviewTab({ onNavigate }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [rangeId, setRangeId] = useState('30d');
+  const [comparePrevious, setComparePrevious] = useState(true);
+  const [focusedService, setFocusedService] = useState('');
 
-  const loadOrders = async () => {
-    setLoading(true);
+  const ranges = [
+    { id: '7d', label: '7D', days: 7, bucket: 1 },
+    { id: '30d', label: '30D', days: 30, bucket: 1 },
+    { id: '90d', label: '90D', days: 90, bucket: 7 },
+    { id: '12m', label: '12M', days: 364, bucket: 14 }
+  ];
+  const range = ranges.find(item => item.id === rangeId) || ranges[1];
+
+  const loadOrders = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     try {
       setOrders(await getOrders());
+      setLoadError('');
     } catch (error) {
       console.error('Unable to load operations overview:', error);
-      triggerToast('Unable to load operations overview. Please refresh and try again.', 'danger');
+      setLoadError('Operations data could not be loaded. Please try again.');
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadOrders();
   }, []);
 
-  const pendingCount = orders.filter(order => order.status === 'Pending Assignment').length;
-  const activeCount = orders.filter(order => ['Assigned', 'Order Ready', 'Out for Delivery'].includes(order.status)).length;
-  const completedCount = orders.filter(order => order.status === 'Completed').length;
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayCount = orders.filter(order => {
-    const createdAt = new Date(order.createdAt);
-    return !Number.isNaN(createdAt.getTime()) && createdAt >= todayStart;
-  }).length;
+  useEffect(() => {
+    loadOrders(true);
+    const intervalId = window.setInterval(() => loadOrders(), 30000);
+    return () => window.clearInterval(intervalId);
+  }, [loadOrders]);
 
-  const activityDays = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date();
-    day.setHours(0, 0, 0, 0);
-    day.setDate(day.getDate() - (6 - index));
-    const nextDay = new Date(day);
-    nextDay.setDate(nextDay.getDate() + 1);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const currentStart = new Date(today);
+  currentStart.setDate(currentStart.getDate() - (range.days - 1));
+  const previousStart = new Date(currentStart);
+  previousStart.setDate(previousStart.getDate() - range.days);
+  const endExclusive = new Date(today);
+  endExclusive.setDate(endExclusive.getDate() + 1);
+
+  const createdAt = order => {
+    if (!order.createdAt) return null;
+    const date = new Date(order.createdAt);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+  const inPeriod = (order, start, end) => {
+    const date = createdAt(order);
+    return date && date >= start && date < end;
+  };
+  const dashboardOrders = focusedService ? orders.filter(order => order.category === focusedService) : orders;
+  const currentOrders = dashboardOrders.filter(order => inPeriod(order, currentStart, endExclusive));
+  const previousOrders = dashboardOrders.filter(order => inPeriod(order, previousStart, currentStart));
+  const metricDefinitions = [
+    { id: 'requests', label: 'New requests', detail: `Submitted in the last ${range.days} days`, icon: 'Package', select: list => list.length },
+    { id: 'assigned', label: 'Rider assigned', detail: 'Requests with a rider assigned', icon: 'Truck', select: list => list.filter(order => order.riderName).length },
+    { id: 'completed', label: 'Completed', detail: 'Requests now marked complete', icon: 'CheckCircle', select: list => list.filter(order => order.status === 'Completed').length },
+    { id: 'pending', label: 'Awaiting review', detail: 'Requests still pending assignment', icon: 'Clock', select: list => list.filter(order => order.status === 'Pending Assignment').length }
+  ];
+  const chartBuckets = (start, days, select = list => list.length) => {
+    const buckets = [];
+    for (let offset = 0; offset < days; offset += range.bucket) {
+      const bucketStart = new Date(start);
+      bucketStart.setDate(bucketStart.getDate() + offset);
+      const bucketEnd = new Date(start);
+      bucketEnd.setDate(bucketEnd.getDate() + Math.min(days, offset + range.bucket));
+      const bucketOrders = dashboardOrders.filter(order => inPeriod(order, bucketStart, bucketEnd));
+      buckets.push({
+        label: bucketStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        count: select(bucketOrders)
+      });
+    }
+    return buckets;
+  };
+  const metrics = metricDefinitions.map(metric => {
+    const current = metric.select(currentOrders);
+    const previous = metric.select(previousOrders);
+    const delta = previous ? ((current - previous) / previous) * 100 : current ? null : 0;
+    const spark = chartBuckets(currentStart, range.days, metric.select);
+    const maxSparkValue = Math.max(1, ...spark.map(bucket => bucket.count));
+    return { ...metric, current, previous, delta, spark, maxSparkValue };
+  });
+
+  const currentBuckets = chartBuckets(currentStart, range.days);
+  const previousBuckets = chartBuckets(previousStart, range.days);
+  const maxChartValue = Math.max(1, ...currentBuckets.map(bucket => bucket.count), ...(comparePrevious ? previousBuckets.map(bucket => bucket.count) : []));
+  const chartPoints = values => values.map((bucket, index) => {
+    const x = values.length < 2 ? 50 : (index / (values.length - 1)) * 100;
+    const y = 94 - (bucket.count / maxChartValue) * 84;
+    return `${x},${y}`;
+  }).join(' ');
+
+  const currentAllPending = dashboardOrders.filter(order => order.status === 'Pending Assignment').length;
+  const currentAllAssigned = dashboardOrders.filter(order => ['Assigned', 'Order Ready'].includes(order.status)).length;
+  const currentAllTransit = dashboardOrders.filter(order => order.status === 'Out for Delivery').length;
+  const currentAllCompleted = dashboardOrders.filter(order => order.status === 'Completed').length;
+  const currentAllRejected = dashboardOrders.filter(order => order.status === 'Rejected').length;
+  const statusSummary = [
+    { label: 'Pending assignment', count: currentAllPending, color: 'pending' },
+    { label: 'Assigned / ready', count: currentAllAssigned, color: 'active' },
+    { label: 'Out for delivery', count: currentAllTransit, color: 'active' },
+    { label: 'Completed', count: currentAllCompleted, color: 'complete' },
+    { label: 'Rejected', count: currentAllRejected, color: 'rejected' }
+  ];
+  const statusTotal = statusSummary.reduce((total, item) => total + item.count, 0);
+  const serviceCounts = orders.filter(order => inPeriod(order, currentStart, endExclusive)).reduce((counts, order) => {
+    const title = order.category || 'Other service';
+    counts[title] = (counts[title] || 0) + 1;
+    return counts;
+  }, {});
+  const serviceRows = Object.entries(serviceCounts)
+    .map(([title, count]) => ({ title, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+  const heatmapStart = new Date(today);
+  heatmapStart.setDate(heatmapStart.getDate() - 90);
+  const heatmapDays = Array.from({ length: 91 }, (_, index) => {
+    const date = new Date(heatmapStart);
+    date.setDate(date.getDate() + index);
+    const nextDate = new Date(date);
+    nextDate.setDate(nextDate.getDate() + 1);
     return {
-      label: day.toLocaleDateString(undefined, { weekday: 'short' }),
-      count: orders.filter(order => {
-        const createdAt = new Date(order.createdAt);
-        return !Number.isNaN(createdAt.getTime()) && createdAt >= day && createdAt < nextDay;
-      }).length
+      date,
+      count: dashboardOrders.filter(order => inPeriod(order, date, nextDate)).length
     };
   });
-  const maxActivity = Math.max(1, ...activityDays.map(day => day.count));
-  const statusSummary = [
-    { label: 'Pending assignment', count: pendingCount, color: 'pending' },
-    { label: 'In progress', count: activeCount, color: 'active' },
-    { label: 'Completed', count: completedCount, color: 'complete' }
-  ];
-  const recentOrders = orders.slice(0, 5);
+  const maxHeatmapCount = Math.max(1, ...heatmapDays.map(day => day.count));
+  const recentOrders = [...dashboardOrders].sort((a, b) => (createdAt(b)?.getTime() || 0) - (createdAt(a)?.getTime() || 0)).slice(0, 6);
   const statusClass = status => ({
     'Pending Assignment': 'badge-pending',
     Assigned: 'badge-assigned',
@@ -2195,57 +2494,132 @@ function OverviewTab({ onNavigate, triggerToast }) {
     Completed: 'badge-completed',
     Rejected: 'badge-rejected'
   }[status] || 'badge-pending');
+  const periodLabel = range.id === '12m' ? 'last 12 months' : `last ${range.days} days`;
 
   return (
     <div className="admin-overview">
-      <section className="admin-stats-row" aria-label="Operations summary">
-        {[
-          { label: 'Requests today', value: todayCount, icon: 'Package', detail: 'New requests received today' },
-          { label: 'Awaiting dispatch', value: pendingCount, icon: 'MapPin', detail: 'Ready for courier assignment' },
-          { label: 'In progress', value: activeCount, icon: 'Truck', detail: 'Assigned or out for delivery' },
-          { label: 'Completed', value: completedCount, icon: 'CheckCircle', detail: 'Successfully delivered' }
-        ].map(metric => (
-          <div className="admin-stat-card" key={metric.label}>
-            <div className="admin-overview-stat-heading">
-              <span className="stat-label">{metric.label}</span>
-              <span className="admin-overview-stat-icon"><Icon name={metric.icon} size={16} /></span>
+      {loadError && (
+        <div className="admin-load-error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadOrders(true)} disabled={loading}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      <header className="admin-overview-toolbar">
+        <div>
+          <strong>Operations performance</strong>
+          <span>Live service activity and fulfilment trends</span>
+        </div>
+        <div className="admin-overview-toolbar-actions" role="group" aria-label="Select overview date range">
+          {ranges.map(option => (
+            <button
+              type="button"
+              key={option.id}
+              className={rangeId === option.id ? 'is-active' : ''}
+              aria-pressed={rangeId === option.id}
+              onClick={() => setRangeId(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+          <button type="button" className="admin-overview-refresh" onClick={() => loadOrders(true)} disabled={loading} aria-label="Refresh overview">
+            <Icon name="Refresh" size={14} />
+          </button>
+        </div>
+      </header>
+
+      <section className="admin-overview-kpis" aria-label="Operations performance metrics">
+        {metrics.map(metric => (
+          <article className={`admin-overview-kpi kpi-${metric.id}`} key={metric.id}>
+            <div className="admin-overview-kpi-top">
+              <span>{metric.label}</span>
+              <i><Icon name={metric.icon} size={16} /></i>
             </div>
-            <span className="stat-value">{loading ? '—' : metric.value}</span>
-            <span className="stat-sub">{metric.detail}</span>
-          </div>
+            <strong>{loading ? '—' : metric.current.toLocaleString()}</strong>
+            <div className="admin-overview-kpi-foot">
+              <span className={metric.delta === null ? 'is-new' : metric.delta >= 0 ? 'is-up' : 'is-down'}>
+                {loading ? ' ' : metric.delta === null ? 'New' : `${metric.delta >= 0 ? '+' : ''}${metric.delta.toFixed(0)}%`}
+              </span>
+              <small>{metric.detail}</small>
+            </div>
+            <div className="admin-overview-kpi-spark" aria-hidden="true">
+              {metric.spark.slice(-12).map((bucket, sparkIndex) => (
+                <i key={`${metric.id}-${sparkIndex}`} style={{ height: `${Math.max(10, (bucket.count / metric.maxSparkValue) * 100)}%` }} />
+              ))}
+            </div>
+          </article>
         ))}
       </section>
 
-      <section className="admin-overview-charts">
+      <section className="admin-overview-main-grid">
         <div className="admin-card admin-overview-chart">
           <div className="admin-card-header">
             <div>
               <h2>Request activity</h2>
-              <p>New errands received over the last seven days</p>
+              <p>New service requests · {periodLabel}</p>
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={loadOrders} disabled={loading}>
-              <Icon name="Refresh" size={14} /> Refresh
+          </div>
+          <div className="admin-overview-chart-legend">
+            <span><i className="current" />This period</span>
+            {comparePrevious && <span><i className="previous" />Previous period</span>}
+            <button type="button" aria-pressed={comparePrevious} onClick={() => setComparePrevious(value => !value)}>
+              {comparePrevious ? 'Hide comparison' : 'Compare previous period'}
             </button>
           </div>
-          <div className="admin-activity-bars" role="img" aria-label="Daily order request counts for the last seven days">
-            {activityDays.map(day => (
-              <div className="admin-activity-day" key={day.label}>
-                <span className="admin-activity-count">{loading ? '—' : day.count}</span>
-                <div className="admin-activity-track">
-                  <div className="admin-activity-bar" style={{ height: `${Math.max(4, (day.count / maxActivity) * 100)}%` }} />
-                </div>
-                <span className="admin-activity-label">{day.label}</span>
-              </div>
+          <div className="admin-overview-line-chart" role="img" aria-label={`New requests over the ${periodLabel}${comparePrevious ? ', compared with the previous period' : ''}`}>
+            <div className="admin-overview-y-labels">
+              {[1, 0.66, 0.33, 0].map((fraction, index) => (
+                <span key={index}>{Math.round(maxChartValue * fraction)}</span>
+              ))}
+            </div>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {[10, 38, 66, 94].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} />)}
+              {comparePrevious && <polyline className="previous" points={chartPoints(previousBuckets)} />}
+              <polyline className="current" points={chartPoints(currentBuckets)} />
+            </svg>
+          </div>
+          <div className="admin-overview-chart-labels">
+            {currentBuckets.filter((_, index) => index === 0 || index === currentBuckets.length - 1 || index % Math.ceil(currentBuckets.length / 4) === 0).map((bucket, index) => (
+              <span key={`${bucket.label}-${index}`}>{bucket.label}</span>
             ))}
           </div>
         </div>
 
-        <div className="admin-card admin-overview-status">
+        <aside className="admin-card admin-overview-live">
           <div className="admin-card-header">
             <div>
-              <h2>Request status</h2>
-              <p>Current operations across all errands</p>
+              <h2>Latest activity</h2>
+              <p>Recently submitted service requests</p>
             </div>
+          </div>
+          <div className="admin-overview-live-list">
+            {loading && orders.length === 0 ? (
+              <p className="admin-overview-empty">Loading activity…</p>
+            ) : recentOrders.length === 0 ? (
+              <p className="admin-overview-empty">No service requests yet.</p>
+            ) : recentOrders.map(order => (
+              <article key={order.id} className="admin-overview-live-item">
+                <span className="admin-overview-live-icon"><Icon name="Package" size={15} /></span>
+                <div>
+                  <strong>{order.category || 'Service request'}</strong>
+                  <span>{order.clientName || 'Client'} · {createdAt(order)?.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) || 'Date unavailable'}</span>
+                </div>
+                <b className={`badge ${statusClass(order.status)}`}>{order.status || 'Pending Assignment'}</b>
+              </article>
+            ))}
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm admin-overview-link" onClick={() => onNavigate('orders')}>
+            Open order management <Icon name="ArrowRight" size={14} />
+          </button>
+        </aside>
+      </section>
+
+      <section className="admin-overview-lower-grid">
+        <div className="admin-card admin-overview-status">
+          <div className="admin-card-header">
+            <div><h2>Request pipeline</h2><p>Current status across all service requests</p></div>
           </div>
           <div className="admin-status-breakdown">
             {statusSummary.map(item => (
@@ -2255,57 +2629,88 @@ function OverviewTab({ onNavigate, triggerToast }) {
                   <strong>{loading ? '—' : item.count}</strong>
                 </div>
                 <div className="admin-status-track">
-                  <div
-                    className={`admin-status-fill ${item.color}`}
-                    style={{ width: `${orders.length ? (item.count / orders.length) * 100 : 0}%` }}
-                  />
+                  <div className={`admin-status-fill ${item.color}`} style={{ width: `${statusTotal ? (item.count / statusTotal) * 100 : 0}%` }} />
                 </div>
               </div>
             ))}
           </div>
-          <button type="button" className="btn btn-secondary btn-sm admin-overview-link" onClick={() => onNavigate('orders')}>
-            Open order management <Icon name="ArrowRight" size={14} />
-          </button>
+        </div>
+
+        <div className="admin-card admin-overview-services">
+          <div className="admin-card-header">
+            <div><h2>Popular services</h2><p>Requests created {periodLabel}</p></div>
+            {focusedService && <button type="button" className="admin-overview-clear-filter" onClick={() => setFocusedService('')}>Clear filter</button>}
+          </div>
+          <div className="admin-overview-service-list">
+            {serviceRows.length === 0 ? (
+              <p className="admin-overview-empty">Service demand will appear here as requests arrive.</p>
+            ) : serviceRows.map(service => (
+              <button
+                type="button"
+                key={service.title}
+                className={`admin-overview-service-row${focusedService === service.title ? ' is-selected' : ''}`}
+                onClick={() => setFocusedService(current => current === service.title ? '' : service.title)}
+                aria-pressed={focusedService === service.title}
+              >
+                <span>{service.title}</span>
+                <strong>{service.count}</strong>
+                <i><b style={{ width: `${(service.count / serviceRows[0].count) * 100}%` }} /></i>
+              </button>
+            ))}
+          </div>
+          {focusedService && <p className="admin-overview-filter-note">Showing {focusedService} in recent activity.</p>}
+        </div>
+
+        <div className="admin-card admin-overview-heatmap">
+          <div className="admin-card-header">
+            <div><h2>Request activity</h2><p>Daily demand over the last 13 weeks</p></div>
+          </div>
+          <div className="admin-overview-heatmap-grid" role="img" aria-label="Daily request activity heatmap for the last 13 weeks">
+            {heatmapDays.map(day => {
+              const intensity = day.count / maxHeatmapCount;
+              return (
+                <i
+                  key={day.date.toISOString()}
+                  className={day.count ? 'has-activity' : ''}
+                  style={{ opacity: day.count ? 0.25 + intensity * 0.75 : 1 }}
+                  title={`${day.date.toLocaleDateString()}: ${day.count} requests`}
+                />
+              );
+            })}
+          </div>
+          <div className="admin-overview-heatmap-legend"><span>Less</span><i /><i /><i /><i /><span>More</span></div>
+          <p className="admin-overview-heatmap-total">{loading ? '—' : heatmapDays.reduce((total, day) => total + day.count, 0).toLocaleString()} requests in this view</p>
         </div>
       </section>
 
-      <div className="admin-card admin-overview-recent">
+      <section className="admin-card admin-overview-recent">
         <div className="admin-card-header">
-          <div>
-            <h2>Recent errands</h2>
-            <p>Latest customer requests across the operation</p>
-          </div>
+          <div><h2>{focusedService || 'Recent service requests'}</h2><p>Latest orders {focusedService ? `for ${focusedService}` : 'across the operation'}</p></div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('orders')}>
             View all orders <Icon name="ArrowRight" size={14} />
           </button>
         </div>
         <div className="admin-table-wrap">
           <table className="admin-table">
-            <thead>
-              <tr><th>Errand</th><th>Client</th><th>Created</th><th>Status</th></tr>
-            </thead>
+            <thead><tr><th>Request</th><th>Client</th><th>Created</th><th>Rider</th><th>Status</th></tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="4" className="admin-overview-empty">Loading recent errands…</td></tr>
+                <tr><td colSpan="5" className="admin-overview-empty">Loading requests…</td></tr>
               ) : recentOrders.length === 0 ? (
-                <tr><td colSpan="4" className="admin-overview-empty">No errands have been submitted yet.</td></tr>
+                <tr><td colSpan="5" className="admin-overview-empty">No matching requests found.</td></tr>
               ) : recentOrders.map(order => (
                 <tr key={order.id}>
-                  <td>
-                    <strong>{order.category || 'Errand request'}</strong>
-                    <span className="admin-overview-order-id">#{String(order.id).slice(0, 12)}</span>
-                  </td>
+                  <td><strong>{order.category || 'Service request'}</strong><span className="admin-overview-order-id">#{String(order.id).slice(-8).toUpperCase()}</span></td>
                   <td>{order.clientName || 'Client'}</td>
-                  <td>{order.createdAt && !Number.isNaN(new Date(order.createdAt).getTime())
-                    ? new Date(order.createdAt).toLocaleDateString()
-                    : '—'}</td>
+                  <td>{createdAt(order)?.toLocaleDateString() || '—'}</td>
+                  <td>{order.riderName || 'Unassigned'}</td>
                   <td><span className={`badge ${statusClass(order.status)}`}>{order.status || 'Pending Assignment'}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -2475,6 +2880,10 @@ export default function Admin() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  const { unreadCount: chatUnreadCount, markConversationRead } = useChatUnreadCount(
+    'admin',
+    auth.currentUser?.uid || (isDemo ? 'demo-admin' : '')
+  );
 
   const triggerToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -2565,6 +2974,7 @@ export default function Admin() {
     { id: 'employees', label: 'Front Desk & Riders', icon: 'Truck' },
     { id: 'activity', label: 'Staff Activity Log', icon: 'FileText' },
     { id: 'users', label: 'Clients & Users', icon: 'Users' },
+    { id: 'chat', label: 'Chat Forum', icon: 'MessageCircle', badge: chatUnreadCount },
     { id: 'contact', label: 'Contact', icon: 'Mail', badge: contactBadge },
     { id: 'settings', label: 'Settings', icon: 'Settings' },
   ];
@@ -2604,7 +3014,7 @@ export default function Admin() {
             <li key={tab.id} className="admin-nav-item">
               <button
                 className={`admin-nav-btn ${activeTab === tab.id ? 'active' : ''}`}
-                aria-label={tab.label}
+                aria-label={tab.badge > 0 ? `${tab.label}, ${tab.badge} unread conversations` : tab.label}
                 title={sidebarCollapsed ? tab.label : undefined}
                 onClick={() => { setActiveTab(tab.id); closeMobileMenu(); }}
               >
@@ -2644,6 +3054,7 @@ export default function Admin() {
               {activeTab === 'employees' && 'Front Desk & Rider Management'}
               {activeTab === 'activity' && 'Staff Activity & Audit Log'}
               {activeTab === 'users' && 'Clients & System Users'}
+              {activeTab === 'chat' && 'Chat Forum'}
               {activeTab === 'contact' && 'Contact Inquiries'}
               {activeTab === 'settings' && 'Account Settings'}
             </h1>
@@ -2656,13 +3067,14 @@ export default function Admin() {
               {activeTab === 'employees' && 'Add front desk employees and riders, and maintain rider dispatch details.'}
               {activeTab === 'activity' && 'Review staff sign-in times, duty changes, dispatch work and delivery durations.'}
               {activeTab === 'users' && 'Review registered accounts and update access where needed.'}
+              {activeTab === 'chat' && 'Join shared order conversations with clients, front desk staff, and assigned riders.'}
               {activeTab === 'contact' && 'Respond to client enquiries and track follow-up.'}
               {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
           </div>
         </div>
 
-        {activeTab === 'overview' && <OverviewTab onNavigate={setActiveTab} triggerToast={triggerToast} />}
+        {activeTab === 'overview' && <OverviewTab onNavigate={setActiveTab} />}
         {activeTab === 'orders' && <OrdersTab triggerToast={triggerToast} />}
         {activeTab === 'dispatch' && <DispatchTab triggerToast={triggerToast} />}
         {activeTab === 'tracking' && <TrackingTab />}
@@ -2670,6 +3082,7 @@ export default function Admin() {
         {activeTab === 'employees' && <EmployeesTab triggerToast={triggerToast} />}
         {activeTab === 'activity' && <AuditLogTab />}
         {activeTab === 'users' && <UsersTab triggerToast={triggerToast} />}
+        {activeTab === 'chat' && <ChatForum role="admin" displayName="Admin" onConversationRead={markConversationRead} />}
         {activeTab === 'contact' && <ContactTab triggerToast={triggerToast} setBadgeCount={setContactBadge} />}
         {activeTab === 'settings' && <AccountSettings variant="admin" />}
       </main>
