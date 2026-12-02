@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { motion, useReducedMotion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -59,6 +60,7 @@ const NavigateToHome = () => <Navigate to="/" replace />;
 const AppContent = ({ splashComplete }) => {
   const location = useLocation();
   const { currentUser } = useAuth();
+  const shouldReduceMotion = useReducedMotion();
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => window.matchMedia('(max-width: 767px)').matches
   );
@@ -101,56 +103,70 @@ const AppContent = ({ splashComplete }) => {
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       {!isHeaderlessPage && <Header />}
       <main style={{ flex: 1 }}>
-        <Routes>
-          <Route
-            path="/"
-            element={isMobileViewport && splashComplete
-              ? <Navigate to={currentUser ? '/dashboard' : '/login'} replace />
-              : <Home />}
-          />
-          <Route path="/about" element={<About />} />
-          <Route path="/services" element={<Services />} />
-          <Route path="/foundation" element={<Navigate to="/about#rme-foundation" replace />} />
-          <Route path="/contact" element={<Contact />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/logout" element={<Logout />} />
-          <Route path="/book-now" element={<BookNow />} />
-          
-          {/* Protected Client Dashboard */}
-          <Route path="/dashboard" element={
-            <ProtectedRoute>
-              <Dashboard />
-            </ProtectedRoute>
-          } />
+        <motion.div
+          key={location.pathname}
+          initial={shouldReduceMotion
+            ? false
+            : isAuthPage
+              ? { opacity: 0 }
+              : { opacity: 0, y: 14 }}
+          animate={isAuthPage ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          transition={{
+            duration: shouldReduceMotion ? 0 : isAuthPage ? 0.3 : 0.55,
+            ease: [0.25, 0.1, 0.25, 1]
+          }}
+        >
+          <Routes>
+            <Route
+              path="/"
+              element={isMobileViewport && splashComplete
+                ? <Navigate to={currentUser ? '/dashboard' : '/login'} replace />
+                : <Home />}
+            />
+            <Route path="/about" element={<About />} />
+            <Route path="/services" element={<Services />} />
+            <Route path="/foundation" element={<Navigate to="/about#rme-foundation" replace />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/logout" element={<Logout />} />
+            <Route path="/book-now" element={<BookNow />} />
 
-          {/* Protected Admin CMS Dashboard */}
-          <Route path="/admin" element={
-            <ProtectedRoute adminOnly={true}>
-              <Admin />
-            </ProtectedRoute>
-          } />
+            {/* Protected Client Dashboard */}
+            <Route path="/dashboard" element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            } />
 
-          {/* Protected Employee Operations Portal */}
-          <Route path="/employee" element={
-            <ProtectedRoute employeeOnly={true}>
-              <Employee />
-            </ProtectedRoute>
-          } />
+            {/* Protected Admin CMS Dashboard */}
+            <Route path="/admin" element={
+              <ProtectedRoute adminOnly={true}>
+                <Admin />
+              </ProtectedRoute>
+            } />
 
-          {/* Protected Rider Operations Portal */}
-          <Route path="/rider" element={
-            <ProtectedRoute riderOnly={true}>
-              <Rider />
-            </ProtectedRoute>
-          } />
+            {/* Protected Employee Operations Portal */}
+            <Route path="/employee" element={
+              <ProtectedRoute employeeOnly={true}>
+                <Employee />
+              </ProtectedRoute>
+            } />
 
-          {/* Legal Pages */}
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route path="/testimonials" element={<Testimonials />} />
-          <Route path="*" element={<NavigateToHome />} />
-        </Routes>
+            {/* Protected Rider Operations Portal */}
+            <Route path="/rider" element={
+              <ProtectedRoute riderOnly={true}>
+                <Rider />
+              </ProtectedRoute>
+            } />
+
+            {/* Legal Pages */}
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/testimonials" element={<Testimonials />} />
+            <Route path="*" element={<NavigateToHome />} />
+          </Routes>
+        </motion.div>
       </main>
       {!isPortal && !isAuthPage && <Footer />}
     </div>

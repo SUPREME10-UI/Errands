@@ -1,0 +1,487 @@
+.account-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1.25rem;
+  padding-bottom: 1.5rem;
+}
+
+.account-settings-card {
+  min-width: 0;
+  padding: 1.4rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 16px;
+  background: var(--bg-card, #fff);
+  color: var(--text-main, #172033);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.045);
+}
+
+.account-settings-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  margin-bottom: 1.25rem;
+}
+
+.account-settings-heading-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--primary, #0052ff);
+  background: rgba(0, 82, 255, 0.09);
+}
+
+.account-settings-heading h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.account-settings-heading p,
+.account-settings-photo p,
+.account-settings-reset p {
+  margin: 0.3rem 0 0;
+  color: var(--text-muted, #64748b);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.account-settings-photo {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+}
+
+.account-settings-avatar {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted, #64748b);
+  background: var(--bg-light, #f1f5f9);
+}
+
+.account-settings-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-settings-photo-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 9px;
+  color: var(--text-main, #172033);
+  background: var(--bg-card, #fff);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.account-settings-photo-button:hover {
+  border-color: var(--primary, #0052ff);
+  color: var(--primary, #0052ff);
+}
+
+.account-settings-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.account-settings-form label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.4rem;
+  color: var(--text-main, #172033);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.account-settings-form input,
+.account-settings-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 9px;
+  color: var(--text-main, #172033);
+  background: var(--bg-main, #fff);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 400;
+}
+
+.account-settings-form input:focus,
+.account-settings-form textarea:focus {
+  outline: 2px solid rgba(0, 82, 255, 0.2);
+  border-color: var(--primary, #0052ff);
+}
+
+.account-settings-form input:disabled {
+  color: var(--text-muted, #64748b);
+  background: var(--bg-light, #f8fafc);
+}
+
+.account-settings-form small {
+  color: var(--text-muted, #64748b);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.account-settings-wide,
+.account-settings-message,
+.account-settings-form .account-settings-submit {
+  grid-column: 1 / -1;
+}
+
+.account-settings-submit {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: var(--primary, #0052ff);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.account-settings-submit:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.account-settings-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.account-settings-message {
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.account-settings-message.success {
+  color: #047857;
+}
+
+.account-settings-message.error,
+.account-settings-note {
+  color: #b91c1c;
+}
+
+.account-settings-note,
+.account-settings-reset {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.account-settings-reset .account-settings-submit {
+  margin-top: 1rem;
+}
+
+.account-settings-password-form {
+  grid-template-columns: 1fr;
+}
+
+@media (max-width: 900px) {
+  .account-settings {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .account-settings-card {
+    padding: 1rem;
+  }
+
+  .account-settings-form {
+    grid-template-columns: 1fr;
+  }
+
+  .account-settings-wide,
+  .account-settings-message,
+  .account-settings-form .account-settings-submit {
+    grid-column: auto;
+  }
+
+  .account-settings-submit {
+    width: 100%;
+  }
+}
+
+.account-settings-eyebrow {
+  display: block;
+  margin-bottom: 0.45rem;
+  color: var(--text-muted, #64748b);
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+
+.account-settings--client {
+  --primary: #075bd8;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.75fr);
+}
+
+.account-settings-client-profile {
+  padding: 1.65rem;
+}
+
+.account-settings-client-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #eff6ff, #f8fbff);
+}
+
+.account-settings-client-hero .account-settings-photo {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.account-settings-client-hero h2 {
+  margin: 0;
+  color: #17365f;
+  font-size: 1.3rem;
+}
+
+.account-settings-client-hero p {
+  margin: 0.35rem 0 0;
+  color: #64748b;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.account-settings--admin {
+  --primary: #a87311;
+  grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.8fr);
+  align-items: stretch;
+}
+
+.account-settings-admin-summary {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1.5rem;
+  border-radius: 16px;
+  color: #f8fafc;
+  background: linear-gradient(155deg, #17253a, #263c57);
+}
+
+.account-settings-admin-summary .account-settings-eyebrow {
+  color: #e7bd72;
+}
+
+.account-settings-admin-name {
+  font-size: 1.25rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.account-settings-admin-email {
+  margin-top: 0.25rem;
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.account-settings-admin-summary > p {
+  margin: 1rem 0;
+  color: #d3dbe5;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.account-settings-admin-content {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 1rem;
+}
+
+.account-settings--admin .account-settings-card {
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.account-settings--employee {
+  --primary: #087f78;
+  grid-template-columns: 1fr;
+}
+
+.account-settings-employee-intro {
+  padding: 1.15rem 1.35rem;
+  border-left: 4px solid #0e9488;
+  border-radius: 0 12px 12px 0;
+  background: #eaf8f6;
+}
+
+.account-settings-employee-intro .account-settings-eyebrow {
+  color: #087f78;
+}
+
+.account-settings-employee-intro h2 {
+  margin: 0;
+  color: #114f4b;
+  font-size: 1.15rem;
+}
+
+.account-settings-employee-intro p,
+.account-settings-work-note p {
+  margin: 0.35rem 0 0;
+  color: #536b6a;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.account-settings-employee-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
+  align-items: start;
+  gap: 1.15rem;
+}
+
+.account-settings--employee .account-settings-photo {
+  background: #f5fbfa;
+}
+
+.account-settings-employee-side {
+  display: grid;
+  gap: 1rem;
+}
+
+.account-settings-work-note {
+  padding: 1rem 1.15rem;
+  border: 1px solid #cce9e5;
+  border-radius: 12px;
+  background: #f5fbfa;
+}
+
+.account-settings-work-note strong {
+  color: #155e59;
+  font-size: 0.85rem;
+}
+
+.account-settings-work-note p {
+  color: #536b6a;
+}
+
+.account-settings--rider {
+  --primary: #7453c6;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.account-settings-rider-profile {
+  overflow: hidden;
+  padding: 0;
+}
+
+.account-settings-rider-banner {
+  padding: 1.35rem 1.5rem;
+  color: #fff;
+  background: linear-gradient(110deg, #33235f, #6046a3);
+}
+
+.account-settings-rider-banner .account-settings-eyebrow {
+  color: #ded3ff;
+}
+
+.account-settings-rider-banner h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.account-settings-rider-banner p {
+  margin: 0.4rem 0 0;
+  color: #e7e0f8;
+  font-size: 0.83rem;
+}
+
+.account-settings-rider-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 0.65fr) minmax(0, 1.35fr);
+  gap: 1.25rem;
+  padding: 1.5rem;
+}
+
+.account-settings--rider .account-settings-photo {
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: start;
+  margin: 0;
+  background: #f7f5fc;
+}
+
+.account-settings-rider-security {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 0.65fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.account-settings-rider-security .account-settings-work-note {
+  border-color: #e1d9f4;
+  background: #f7f5fc;
+}
+
+.account-settings-rider-security .account-settings-work-note strong {
+  color: #49347d;
+}
+
+@media (max-width: 900px) {
+  .account-settings--client,
+  .account-settings--admin,
+  .account-settings-employee-grid,
+  .account-settings-rider-grid,
+  .account-settings-rider-security {
+    grid-template-columns: 1fr;
+  }
+
+  .account-settings--rider .account-settings-photo {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .account-settings-client-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .account-settings-rider-grid {
+    padding: 1rem;
+  }
+
+  .account-settings-admin-summary {
+    padding: 1rem;
+  }
+}

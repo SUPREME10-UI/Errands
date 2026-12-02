@@ -1,0 +1,47 @@
+.current-location-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.7rem;
+  margin-top: 0.55rem;
+}
+
+.current-location-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.48rem 0.7rem;
+  border: 1px solid rgba(0, 82, 255, 0.25);
+  border-radius: 8px;
+  color: #075bd8;
+  background: rgba(0, 82, 255, 0.055);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.current-location-button:hover:not(:disabled) {
+  border-color: rgba(0, 82, 255, 0.5);
+  background: rgba(0, 82, 255, 0.1);
+}
+
+.current-location-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.current-location-help,
+.current-location-feedback {
+  color: var(--text-muted, #64748b);
+  font-size: 0.73rem;
+}
+
+.current-location-feedback.success {
+  color: #047857;
+}
+
+.current-location-feedback.error {
+  color: #b91c1c;
+}

@@ -9,16 +9,28 @@ const getAuthHeaders = async () => {
   return { Authorization: `Bearer ${token}` };
 };
 
+const readApiJson = async (response, fallbackMessage) => {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('json')) {
+    const body = await response.text();
+    if (body.trimStart().startsWith('<')) {
+      throw new Error('The server returned a web page instead of an API response. Restart the backend and confirm the /api proxy points to localhost:3000.');
+    }
+    throw new Error(body || fallbackMessage);
+  }
+  return response.json();
+};
+
 const defaultServices = [
   {
     id: "service-1",
     title: "Personal & Corporate Errands",
     badge: "Corporate",
-    desc: "Day-to-day corporate workflow operations and office administration support tasks for local startups and multi-nationals.",
+    desc: "Personal and business errands, administrative assistance and practical day-to-day coordination.",
     bullets: [
       "Corporate document filing",
-      "Office supplies sourcing & deliveries",
-      "Premium administrative runs"
+      "Office supplies and vendor coordination",
+      "Scheduled personal or business assistance"
     ],
     iconName: "Briefcase",
     basePrice: 50
@@ -27,11 +39,11 @@ const defaultServices = [
     id: "service-2",
     title: "Parcel Pickup & Delivery",
     badge: "Logistics",
-    desc: "Highly secure, trackable city-wide delivery solutions for corporate boxes, document packets, and critical customer parcels.",
+    desc: "Coordinated collection and handover for parcels and documents when transport is required.",
     bullets: [
-      "Same-day document delivery",
-      "Multi-point parcel pickups",
-      "Fragile product courier"
+      "Scheduled document collection",
+      "Agreed pickup and handover points",
+      "Handling instructions confirmed in advance"
     ],
     iconName: "Truck",
     basePrice: 50
@@ -40,11 +52,11 @@ const defaultServices = [
     id: "service-3",
     title: "Travel & Support",
     badge: "Support",
-    desc: "Logistics planning, ticket collections, luggage pickups, and hospitality greeting services at Kotoka International Airport.",
+    desc: "On-ground coordination for arrivals, guests, appointments and other agreed travel needs.",
     bullets: [
-      "Luggage pickup & routing",
-      "Kotoka Airport meet-and-greet",
-      "Hotel protocol coordination"
+      "Arrival and guest coordination",
+      "Airport or hotel support",
+      "Travel-related appointments and follow-up"
     ],
     iconName: "Plane",
     basePrice: 80
@@ -53,11 +65,11 @@ const defaultServices = [
     id: "service-4",
     title: "Shopping & Vendor Services",
     badge: "Personal",
-    desc: "Careful grocery shopping, local vendor coordination, purchase procurement, and fresh farm-produce supply runs.",
+    desc: "Client-approved sourcing, purchasing and vendor coordination within an agreed budget.",
     bullets: [
-      "Makola / Melcom grocery runs",
-      "Vendor payment delivery",
-      "Bulky item purchase logistics"
+      "Shopping and product sourcing",
+      "Vendor liaison and purchasing",
+      "Receipts and approved spending updates"
     ],
     iconName: "ShoppingCart",
     basePrice: 60
@@ -66,11 +78,11 @@ const defaultServices = [
     id: "service-5",
     title: "House Management",
     badge: "Property",
-    desc: "Supervise maintenance teams, coordinate meter updates, arrange key handovers, and manage domestic task schedules.",
+    desc: "Property checks, tenant communication and maintenance coordination within an agreed scope.",
     bullets: [
-      "Artisan & repair oversight",
-      "Electricity meter prepayments",
-      "Key collection & security drops"
+      "Property condition checks",
+      "Maintenance and service-provider coordination",
+      "Tenant communication and reporting"
     ],
     iconName: "Home",
     basePrice: 120
@@ -79,11 +91,11 @@ const defaultServices = [
     id: "service-6",
     title: "Documentation & Compliance Assistance",
     badge: "Compliance",
-    desc: "Professional administrative queues at registrar of companies (RGD), immigration offices, and municipality registries.",
+    desc: "Administrative coordination for document collection, appointments, submissions and follow-ups.",
     bullets: [
-      "RGD business permit filings",
-      "Permit submission queues",
-      "Document notary processing"
+      "Document collection and submission coordination",
+      "Appointment and process follow-up",
+      "Administrative support (no legal advice)"
     ],
     iconName: "FileText",
     basePrice: 150
@@ -92,11 +104,11 @@ const defaultServices = [
     id: "service-7",
     title: "Site Inspection Updates",
     badge: "Inspections",
-    desc: "Ideal for Diaspora developers. We visit real-estate projects, supply check updates, and provide certified photo reports.",
+    desc: "On-ground site visits and progress updates based on a client-agreed checklist and reporting format.",
     bullets: [
-      "High-res visual site recording",
-      "Material delivery verification",
-      "Formal inspection PDF logs"
+      "Site observations and agreed photo updates",
+      "Progress checks against supplied instructions",
+      "Written updates for client review"
     ],
     iconName: "Camera",
     basePrice: 250
@@ -680,12 +692,35 @@ export const getRiders = async () => {
   }
 };
 
+export const getRiderProfilePicture = async id => {
+  if (isDemo) {
+    const riders = JSON.parse(localStorage.getItem('demo_riders') || '[]');
+    return riders.find(rider => rider.id === id)?.profilePicture || null;
+  }
+
+  const headers = await getAuthHeaders();
+  const response = await fetch(`/api/riders/${encodeURIComponent(id)}/profile-picture`, { headers });
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) {
+    const result = await response.json();
+    throw new Error(result.error || 'Unable to load the staff profile picture.');
+  }
+
+  return URL.createObjectURL(await response.blob());
+};
+
 export const saveRider = async (rider) => {
   if (isDemo) {
     const list = JSON.parse(localStorage.getItem('demo_riders') || '[]');
     if (rider.id) {
       const idx = list.findIndex(r => r.id === rider.id);
-      if (idx !== -1) list[idx] = rider;
+      if (idx !== -1) {
+        list[idx] = {
+          ...list[idx],
+          ...rider,
+          profilePicture: rider.profilePicture || list[idx].profilePicture || ''
+        };
+      }
       else list.push(rider);
     } else {
       rider.id = `rider-${Date.now()}`;
@@ -804,6 +839,57 @@ export const updateUserRole = async (uid, role) => {
     body: JSON.stringify({ role })
   });
   if (!res.ok) throw new Error('Failed to update user role');
+};
+
+export const getUserProfilePicture = async uid => {
+  if (isDemo) {
+    return localStorage.getItem(`demo_profile_picture_${uid}`);
+  }
+
+  const headers = await getAuthHeaders();
+  const response = await fetch(`/api/users/${encodeURIComponent(uid)}/profile-picture`, { headers });
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) {
+    const result = await readApiJson(response, 'Unable to load your profile picture.');
+    throw new Error(result.error || 'Unable to load your profile picture.');
+  }
+
+  return URL.createObjectURL(await response.blob());
+};
+
+export const updateUserProfile = async (uid, profile) => {
+  if (isDemo) {
+    const current = JSON.parse(localStorage.getItem('demo_user_data') || '{}');
+    const updated = { ...current, ...profile };
+    localStorage.setItem('demo_user_data', JSON.stringify(updated));
+    return updated;
+  }
+
+  const headers = await getAuthHeaders();
+  const response = await fetch(`/api/users/${encodeURIComponent(uid)}/profile`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(profile)
+  });
+  const result = await readApiJson(response, 'Unable to update your account details.');
+  if (!response.ok) throw new Error(result.error || 'Unable to update your account details.');
+  return result;
+};
+
+export const saveUserProfilePicture = async (uid, profilePicture) => {
+  if (isDemo) {
+    localStorage.setItem(`demo_profile_picture_${uid}`, profilePicture);
+    return;
+  }
+
+  const headers = await getAuthHeaders();
+  const response = await fetch(`/api/users/${encodeURIComponent(uid)}/profile-picture`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profilePicture })
+  });
+  const result = await readApiJson(response, 'Unable to save your profile picture.');
+  if (!response.ok) throw new Error(result.error || 'Unable to save your profile picture.');
 };
 
 

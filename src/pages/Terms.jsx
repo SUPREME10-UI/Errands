@@ -8,7 +8,7 @@ export default function Terms() {
         <div className="container">
           <span className="policy-badge">Service agreement</span>
           <h1>Terms of Service</h1>
-          <p>Last updated: May 2026 &nbsp;|&nbsp; Effective: May 2026</p>
+          <p>Last updated: December 2026 &nbsp;|&nbsp; Effective: May 2026</p>
         </div>
       </header>
 
@@ -42,15 +42,17 @@ export default function Terms() {
 
         <div className="policy-section">
           <h2 id="terms-services">1. About Our Services</h2>
-          <p>Run My Errand is a professional errand and concierge service operating in Accra, Ghana. Our services include but are not limited to:</p>
+          <p>Run My Errand is a Ghana-based assistance and coordination company. Our services include but are not limited to:</p>
           <ul>
-            <li>Personal and Corporate Errands</li>
+            <li>Personal and lifestyle assistance</li>
+            <li>Corporate and business support</li>
             <li>Parcel Pickup & Delivery</li>
             <li>Shopping & Vendor Services</li>
-            <li>House Management & Supervision</li>
+            <li>Property and house coordination</li>
             <li>Travel & Airport Support</li>
             <li>Documentation & Compliance Assistance</li>
-            <li>Site Inspection Updates & Reports</li>
+            <li>Site inspection and project support</li>
+            <li>Diaspora and international client support</li>
           </ul>
           <p style={{ marginTop: '0.75rem' }}>We act as your trusted representative and execute tasks on your behalf. We do not guarantee outcomes that are outside our direct control (e.g., government office delays, third-party vendor unavailability).</p>
         </div>
@@ -86,12 +88,9 @@ export default function Terms() {
         <div className="policy-section">
           <h2 id="terms-payment">4. Pricing & Payment</h2>
           <ul>
-            <li>Service fees are quoted per errand based on complexity, distance, time, and service type.</li>
-            <li>Quoted prices are estimates unless confirmed in writing by our team.</li>
-            <li>Payment terms will be communicated at the time of booking confirmation.</li>
-            <li>We reserve the right to adjust pricing for unforeseen circumstances (e.g., fuel surcharges, extended hours) with prior client notification.</li>
-            <li>All transactions are conducted in Ghanaian Cedis (GHS) unless otherwise agreed.</li>
-            <li>Receipts or invoices will be provided upon request.</li>
+            <li>After reviewing a request, RME will confirm the service scope, fee, timing and any third-party expenses before work begins.</li>
+            <li>This website does not currently process payments. Payment method and due dates are confirmed directly with you.</li>
+            <li>Do not send payment-card details, passwords or banking credentials through website forms or messages.</li>
           </ul>
         </div>
 
@@ -100,10 +99,9 @@ export default function Terms() {
         <div className="policy-section">
           <h2 id="terms-cancellations">5. Cancellations & Refunds</h2>
           <ul>
-            <li>Cancellations made more than <strong>2 hours before</strong> a scheduled errand will incur no charge.</li>
-            <li>Cancellations made within 2 hours of the scheduled time may be subject to a cancellation fee of up to 50% of the agreed service fee.</li>
-            <li>If RME cancels a booking due to agent unavailability or force majeure, you will receive a full refund or be offered a reschedule at no additional cost.</li>
-            <li>Refunds, where applicable, will be processed within <strong>5–10 business days</strong> via the original payment method.</li>
+            <li>Contact RME as soon as possible using the details provided on the website to change or cancel a request.</li>
+            <li>Any applicable cancellation fees, reimbursements or refunds will be discussed directly with you before work begins.</li>
+            <li>This website does not process payments or issue refunds.</li>
           </ul>
         </div>
 

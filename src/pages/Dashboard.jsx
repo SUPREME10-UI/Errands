@@ -1,28 +1,45 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { Camera, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getMessages, sendMessage, getServices, getOrders } from '../lib/dbHelper';
+import { getMessages, sendMessage, getServices, getOrders, getUserProfilePicture, saveUserProfilePicture } from '../lib/dbHelper';
+import AccountSettings from '../components/AccountSettings';
 import DeliveryMap from '../components/DeliveryMap';
+import ServiceRequestFields from '../components/ServiceRequestFields';
 import PortalLogo from '../components/PortalLogo';
 import MobileSidebarControls from '../components/MobileSidebarControls';
+import RoleNavIcon from '../components/RoleNavIcon';
+import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import { isDemoUser } from '../lib/runtimeMode';
+import { createProfilePictureDataUrl } from '../lib/profilePicture';
+import { coreServiceCategories, getServiceWorkflow, requiresDeliveryRoute, validateServiceRequest } from '../lib/serviceWorkflows';
 import './dashboard.css';
 
 // ── Helper: category data ─────────────────────────
-const CATEGORIES = [
-  { value: 'Personal & Corporate Errands', base: 50, icon: '🏢', desc: 'Filing, administrative support, runs' },
-  { value: 'Parcel Pickup & Delivery',     base: 50, icon: '📦', desc: 'Secure documents, package transfers' },
-  { value: 'Travel & Support',             base: 80, icon: '✈️', desc: 'Airport protocols, meet-and-greets' },
-  { value: 'Shopping & Vendor Services',   base: 60, icon: '🛒', desc: 'Grocery shopping, vendor payouts' },
-  { value: 'House Management',             base: 120, icon: '🏠', desc: 'Artisan oversight, domestic supervision' },
-  { value: 'Documentation & Compliance',   base: 150, icon: '📋', desc: 'Notary, corporate company filings' },
-  { value: 'Site Inspection Updates',      base: 250, icon: '🔍', desc: 'Diaspora developers construction audits' },
-];
+const uniqueCategories = categories => categories.filter((category, index, list) =>
+  list.findIndex(candidate => candidate.value === category.value) === index
+);
+
+const CATEGORIES = uniqueCategories([
+  { value: 'Personal & Corporate Errands', base: 50, icon: '🏢', desc: 'Personal tasks, lifestyle assistance and business errands' },
+  { value: 'Parcel Pickup & Delivery',     base: 50, icon: '📦', desc: 'Coordinated parcel and document collection and handover' },
+  { value: 'Travel & Support',             base: 80, icon: '✈️', desc: 'On-ground arrival, guest and travel support' },
+  { value: 'Shopping & Vendor Services',   base: 60, icon: '🛒', desc: 'Sourcing, purchasing and vendor coordination' },
+  { value: 'House Management',             base: 120, icon: '🏠', desc: 'Property checks, tenant and maintenance coordination' },
+  { value: 'Documentation & Compliance Assistance', base: 150, icon: '📋', desc: 'Document collection, appointments and administrative follow-ups' },
+  { value: 'Site Inspection Updates',      base: 250, icon: '🔍', desc: 'On-site progress checks and client-agreed reporting' },
+  ...coreServiceCategories.map(service => ({
+    value: service.title,
+    base: 0,
+    icon: '📋',
+    desc: getServiceWorkflow(service.title).description
+  })),
+]);
 
 const URGENCY_OPTIONS = [
-  { value: 'Standard', label: 'Standard',     sub: 'Within 24 hours', price: 0,   colour: '#64748b' },
-  { value: 'Urgent',   label: 'Urgent',       sub: 'Within 3 hours',  price: 45,  colour: '#d97706' },
-  { value: 'Express',  label: 'Express Direct', sub: '90 minutes',    price: 100, colour: '#dc2626' },
+  { value: 'Standard', label: 'Standard',     sub: 'Planned review', price: 0,   colour: '#64748b' },
+  { value: 'Urgent',   label: 'Time-sensitive', sub: 'Prompt review requested', price: 0, colour: '#d97706' },
+  { value: 'Express',  label: 'Highest priority', sub: 'Subject to availability', price: 0, colour: '#dc2626' },
 ];
 
 // ── Status helpers ─────────────────────────────────
@@ -41,11 +58,18 @@ const getStatusKey = (s) => {
 };
 const STEP_LABELS = ['Submitted', 'Prepared', 'En Route', 'Delivered'];
 
-const getETA = (status) => {
-  if (status === 'Completed')        return { label: 'Delivered', cls: 'done' };
+const hasDeliveryRoute = order => {
+  if (!order?.pickupLocation || !order?.dropoffLocation) return false;
+  return !order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails);
+};
+
+const getETA = (status, hasRoute = true) => {
+  if (status === 'Completed') return { label: hasRoute ? 'Delivered' : 'Request completed', cls: 'done' };
   if (status === 'Out for Delivery') return { label: 'Courier en route', cls: 'live' };
-  if (status === 'Order Ready' || status === 'Assigned' || status === 'Accepted') return { label: 'Courier assigned', cls: 'soon' };
-  return { label: 'Awaiting courier assignment', cls: '' };
+  if (status === 'Order Ready' || status === 'Assigned' || status === 'Accepted') {
+    return { label: hasRoute ? 'Courier assigned' : 'Coordination started', cls: 'soon' };
+  }
+  return { label: hasRoute ? 'Awaiting courier assignment' : 'Awaiting request review', cls: '' };
 };
 
 // ── Icon svgs ─────────────────────────────────────
@@ -71,6 +95,7 @@ const Icon = ({ name, size = 18, className = '' }) => {
     phone:  <><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 13a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.56 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></>,
     x:      <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
     logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9z"/></>,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -81,18 +106,18 @@ const Icon = ({ name, size = 18, className = '' }) => {
 
 // ═══════════════════════════════════════════════════
 export default function Dashboard() {
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   // ── Tab / navigation ──────────────────────────────
   const [activeTab, setActiveTab] = useState(() => (
-    new URLSearchParams(location.search).get('tab') === 'book' ? 'book' : 'tracking'
+    new URLSearchParams(location.search).get('tab') === 'tracking' ? 'tracking' : 'book'
   ));
 
   useEffect(() => {
     const tab = new URLSearchParams(location.search).get('tab');
-    setActiveTab(tab === 'book' ? 'book' : 'tracking');
+    setActiveTab(tab === 'tracking' ? 'tracking' : 'book');
   }, [location.search]);
 
   // ── Orders ────────────────────────────────────────
@@ -121,7 +146,12 @@ export default function Dashboard() {
     permission: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  const [profilePictureUrl, setProfilePictureUrl] = useState('');
+  const [savingProfilePicture, setSavingProfilePicture] = useState(false);
+  const [profilePictureError, setProfilePictureError] = useState('');
+  const profilePictureInputRef = useRef(null);
 
   // ── Chat ─────────────────────────────────────────
   const [chatOrderId, setChatOrderId] = useState(null);
@@ -135,12 +165,11 @@ export default function Dashboard() {
   const [category, setCategory]         = useState('');
   const [pickup, setPickup]             = useState('');
   const [dropoff, setDropoff]           = useState('');
+  const [serviceDetails, setServiceDetails] = useState({});
   const [description, setDescription]   = useState('');
   const [urgency, setUrgency]           = useState('Standard');
-  const [selectedFiles, setSelectedFiles] = useState([]);
   const [bookingLoading, setBookingLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-  const fileInputRef = useRef(null);
 
   useEffect(() => {
     const loadLiveServices = async () => {
@@ -163,9 +192,17 @@ export default function Dashboard() {
             value: s.title,
             base: Number(s.basePrice) || 50,
             icon: iconMap[s.iconName] || '💼',
-            desc: s.desc
+            desc: getServiceWorkflow(s.title).description
           }));
-          setCategoriesList(mapped);
+          const coreServices = coreServiceCategories
+            .filter(service => !mapped.some(existing => existing.value === service.title))
+            .map(service => ({
+              value: service.title,
+              base: 0,
+              icon: '📋',
+              desc: getServiceWorkflow(service.title).description
+            }));
+          setCategoriesList(uniqueCategories([...mapped, ...coreServices]));
         }
       } catch (err) {
         console.error("Error loading dynamic services:", err);
@@ -174,23 +211,70 @@ export default function Dashboard() {
     loadLiveServices();
   }, []);
 
-  // ── Cost calc ─────────────────────────────────────
-  const costs = (() => {
-    const cat = categoriesList.find(c => c.value === category) || CATEGORIES.find(c => c.value === category);
-    const base = cat ? cat.base : 50;
-    const urg  = URGENCY_OPTIONS.find(u => u.value === urgency);
-    const surcharge = urg ? urg.price : 0;
-    const sub  = base + surcharge;
-    const tax  = sub * 0.05;
-    return { base, surcharge, tax, total: sub + tax };
-  })();
-
   // ── Helpers ───────────────────────────────────────
   const isDemo = isDemoUser(currentUser);
 
   const triggerToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4500);
+  };
+
+  useEffect(() => {
+    let active = true;
+    let imageUrl = '';
+    const uid = currentUser?.uid;
+
+    if (!uid) {
+      setProfilePictureUrl('');
+      return undefined;
+    }
+    if (activeTab === 'settings') {
+      setProfilePictureUrl('');
+      return undefined;
+    }
+
+    if (isDemo) {
+      setProfilePictureUrl(localStorage.getItem(`demo_profile_picture_${uid}`) || '');
+      return undefined;
+    }
+
+    getUserProfilePicture(uid).then(url => {
+      imageUrl = url || '';
+      if (active) {
+        setProfilePictureUrl(imageUrl);
+      } else if (imageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imageUrl);
+      }
+    }).catch(error => {
+      console.error('Unable to load client profile picture:', error);
+      if (active) setProfilePictureError(error.message || 'Unable to load your profile photo.');
+    });
+
+    return () => {
+      active = false;
+      if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl);
+    };
+  }, [currentUser?.uid, isDemo, activeTab === 'settings']);
+
+  const handleProfilePictureChange = async event => {
+    const file = event.target.files?.[0];
+    if (!file || !currentUser?.uid) return;
+
+    setSavingProfilePicture(true);
+    setProfilePictureError('');
+    try {
+      const picture = await createProfilePictureDataUrl(file);
+      await saveUserProfilePicture(currentUser.uid, picture);
+      if (profilePictureUrl.startsWith('blob:')) URL.revokeObjectURL(profilePictureUrl);
+      setProfilePictureUrl(picture);
+      triggerToast('Profile photo updated.', 'success');
+    } catch (error) {
+      console.error('Unable to save client profile picture:', error);
+      setProfilePictureError(error.message || 'Unable to save your profile photo.');
+    } finally {
+      event.target.value = '';
+      setSavingProfilePicture(false);
+    }
   };
 
   const openExperienceModal = () => {
@@ -296,7 +380,7 @@ export default function Dashboard() {
         mine.forEach(o => {
           const old = prev.find(x => x.id === o.id);
           if (old && (old.status !== o.status || old.riderName !== o.riderName)) {
-            triggerToast(`Errand status: ${o.status}`, 'warning');
+            triggerToast(`Request status: ${o.status}`, 'warning');
             addAlert(`Order ${o.id} → ${o.status}${o.riderName ? ` · Rider: ${o.riderName}` : ''}`);
           }
         });
@@ -316,7 +400,7 @@ export default function Dashboard() {
         data.forEach(o => {
           const old = prev.find(x => x.id === o.id);
           if (old && (old.status !== o.status || old.riderName !== o.riderName)) {
-            triggerToast(`Errand status updated → ${o.status}`, 'warning');
+            triggerToast(`Request status updated → ${o.status}`, 'warning');
             addAlert(`Order ${o.id} is now: ${o.status}${o.riderName ? `. Rider: ${o.riderName}` : ''}`);
           }
         });
@@ -421,7 +505,7 @@ export default function Dashboard() {
         });
         if (!response.ok) throw new Error('Failed to confirm delivery');
       }
-      triggerToast('Errand marked as delivered. Thank you!', 'success');
+      triggerToast('Delivery confirmed. Thank you!', 'success');
       fetchOrders();
     } catch (e) {
       triggerToast('Failed to confirm delivery. Try again.', 'danger');
@@ -433,8 +517,11 @@ export default function Dashboard() {
   // ── Booking ───────────────────────────────────────
   const handleNextStep = () => {
     if (currentStep === 1 && !category) { triggerToast('Please select a service.', 'warning'); return; }
-    if (currentStep === 2 && (!pickup.trim() || !dropoff.trim())) { triggerToast('Enter pickup and dropoff locations.', 'warning'); return; }
-    if (currentStep === 3 && !description.trim()) { triggerToast('Please describe the errand.', 'warning'); return; }
+    if (currentStep === 2) {
+      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff);
+      if (error) { triggerToast(error, 'warning'); return; }
+    }
+    if (currentStep === 3 && !description.trim()) { triggerToast('Please describe the support you need.', 'warning'); return; }
     if (currentStep < 4) setCurrentStep(s => s + 1);
   };
   const handlePrevStep = () => { if (currentStep > 1) setCurrentStep(s => s - 1); };
@@ -443,7 +530,10 @@ export default function Dashboard() {
     e.preventDefault();
     setBookingLoading(true);
     const data = {
-      category, pickupLocation: pickup, dropoffLocation: dropoff,
+      category,
+      pickupLocation: requiresDeliveryRoute(category, serviceDetails) ? pickup.trim() : '',
+      dropoffLocation: requiresDeliveryRoute(category, serviceDetails) ? dropoff.trim() : '',
+      serviceDetails,
       description, urgency,
       clientName:  currentUser.displayName || 'Customer',
       clientEmail: currentUser.email,
@@ -471,7 +561,7 @@ export default function Dashboard() {
       }
       triggerToast(`Order ${newOrderId} booked! 🎉`, 'success');
       addAlert(`Request ${newOrderId} submitted. Status updates will appear here.`);
-      setCategory(''); setPickup(''); setDropoff(''); setDescription(''); setUrgency('Standard'); setSelectedFiles([]); setCurrentStep(1);
+      setCategory(''); setPickup(''); setDropoff(''); setServiceDetails({}); setDescription(''); setUrgency('Standard'); setCurrentStep(1);
       setActiveTab('tracking');
       fetchOrders();
     } catch (err) {
@@ -484,14 +574,13 @@ export default function Dashboard() {
 
   // ── Stats ─────────────────────────────────────────
   const activeOrders   = orders.filter(o => o.status !== 'Completed' && o.status !== 'Rejected');
+  const activeDeliveryOrders = activeOrders.filter(hasDeliveryRoute);
   const activeCount    = activeOrders.length;
   const completedCount = orders.filter(o => o.status === 'Completed').length;
 
   // ─────────────────────────────────────────────────
   // RENDER
   // ─────────────────────────────────────────────────
-  const initials = (currentUser?.displayName || currentUser?.email || 'U').slice(0, 2).toUpperCase();
-
   return (
     <div className="dash-root">
       {/* ── Toast ── */}
@@ -501,7 +590,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="dash-grid">
+      <div className={`dash-grid ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
         <MobileSidebarControls
           open={mobileMenuOpen}
           onToggle={() => setMobileMenuOpen(open => !open)}
@@ -509,48 +598,83 @@ export default function Dashboard() {
           sidebarId="client-dashboard-sidebar"
         />
         {/* ════ SIDEBAR ════ */}
-        <aside id="client-dashboard-sidebar" className={`dash-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+        <aside id="client-dashboard-sidebar" className={`dash-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''} ${sidebarCollapsed ? 'portal-sidebar-collapsed' : ''}`}>
+          <SidebarCollapseButton
+            collapsed={sidebarCollapsed}
+            onToggle={() => setSidebarCollapsed(value => !value)}
+            sidebarId="client-dashboard-sidebar"
+          />
           <div className="dash-sidebar-brand">
             <PortalLogo />
           </div>
 
           {/* User card */}
           <div className="dash-user-card">
-            <div className="dash-user-avatar">{initials}</div>
-            <div>
-              <div className="dash-user-name">{currentUser?.displayName || 'Client'}</div>
-              <div className="dash-user-role">Client account</div>
+            <div className="dash-user-profile">
+              <div className="dash-user-avatar">
+                {profilePictureUrl
+                  ? <img src={profilePictureUrl} alt="Your profile" />
+                  : <UserRound size={22} aria-hidden="true" />}
+              </div>
+              <input
+                ref={profilePictureInputRef}
+                className="dash-profile-picture-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleProfilePictureChange}
+                disabled={savingProfilePicture}
+                aria-label="Choose profile photo"
+                hidden
+              />
+              <button
+                type="button"
+                className="dash-profile-edit"
+                onClick={() => profilePictureInputRef.current?.click()}
+                disabled={savingProfilePicture}
+              >
+                <Camera size={13} aria-hidden="true" />
+                {savingProfilePicture ? 'Saving…' : 'Edit'}
+              </button>
+              {profilePictureError && <span className="dash-profile-picture-error" role="alert">{profilePictureError}</span>}
+            </div>
+            <div className="dash-user-details">
+              <div className="dash-user-name">{userData?.name || currentUser?.displayName || 'Client'}</div>
             </div>
           </div>
 
           <div className="dash-sidebar-label">Navigation</div>
 
-          <button type="button" className={`dash-nav-item ${activeTab === 'tracking' ? 'active' : ''}`} aria-label="Active deliveries" aria-current={activeTab === 'tracking' ? 'page' : undefined} onClick={() => { setActiveTab('tracking'); closeMobileMenu(); }}>
-            <Icon name="map" size={18} />
-            <span>Active Errands</span>
+          <button type="button" className={`dash-nav-item ${activeTab === 'book' ? 'active' : ''}`} aria-label="Request a service" title="Request a service" aria-current={activeTab === 'book' ? 'page' : undefined} onClick={() => { setActiveTab('book'); closeMobileMenu(); }}>
+            <RoleNavIcon name="Plus" size={18} />
+            <span>Request a Service</span>
+          </button>
+
+          <button type="button" className={`dash-nav-item ${activeTab === 'tracking' ? 'active' : ''}`} aria-label="Active requests" title="Active requests" aria-current={activeTab === 'tracking' ? 'page' : undefined} onClick={() => { setActiveTab('tracking'); closeMobileMenu(); }}>
+            <RoleNavIcon name="Map" size={18} />
+            <span>Active Requests</span>
             {activeCount > 0 && <span className="nav-badge">{activeCount}</span>}
           </button>
 
-          <button type="button" className={`dash-nav-item ${activeTab === 'map' ? 'active' : ''}`} aria-label="Delivery map" aria-current={activeTab === 'map' ? 'page' : undefined} onClick={() => { setActiveTab('map'); closeMobileMenu(); }}>
-            <Icon name="pin" size={18} />
+          <button type="button" className={`dash-nav-item ${activeTab === 'map' ? 'active' : ''}`} aria-label="Delivery map" title="Delivery map" aria-current={activeTab === 'map' ? 'page' : undefined} onClick={() => { setActiveTab('map'); closeMobileMenu(); }}>
+            <RoleNavIcon name="MapPin" size={18} />
             <span>Delivery Map</span>
-            {activeOrders.length > 0 && <span className="nav-badge">{activeOrders.length}</span>}
+            {activeDeliveryOrders.length > 0 && <span className="nav-badge">{activeDeliveryOrders.length}</span>}
           </button>
 
-          <button type="button" className={`dash-nav-item ${activeTab === 'book' ? 'active' : ''}`} aria-label="Book an errand" aria-current={activeTab === 'book' ? 'page' : undefined} onClick={() => { setActiveTab('book'); closeMobileMenu(); }}>
-            <Icon name="plus" size={18} />
-            <span>Book an Errand</span>
-          </button>
-
-          <button type="button" className={`dash-nav-item ${activeTab === 'history' ? 'active' : ''}`} aria-label="Order history" aria-current={activeTab === 'history' ? 'page' : undefined} onClick={() => { setActiveTab('history'); closeMobileMenu(); }}>
-            <Icon name="clock" size={18} />
+          <button type="button" className={`dash-nav-item ${activeTab === 'history' ? 'active' : ''}`} aria-label="Order history" title="Order history" aria-current={activeTab === 'history' ? 'page' : undefined} onClick={() => { setActiveTab('history'); closeMobileMenu(); }}>
+            <RoleNavIcon name="Clock3" size={18} />
             <span>Order History</span>
             {completedCount > 0 && <span className="nav-badge" style={{ background: '#10b981' }}>{completedCount}</span>}
           </button>
 
-          <button type="button" className="dash-nav-item" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
-            <Icon name="star" size={18} />
+          <button type="button" className="dash-nav-item" aria-label="Share your experience" title="Share your experience" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
+            <RoleNavIcon name="Star" size={18} />
             <span>Share Your Experience</span>
+          </button>
+
+          <button type="button" className={`dash-nav-item ${activeTab === 'settings' ? 'active' : ''}`} aria-label="Settings" title="Settings" aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => { setActiveTab('settings'); closeMobileMenu(); }}>
+            <RoleNavIcon name="Settings" size={18} />
+            <span>Settings</span>
           </button>
 
           <div className="dash-sidebar-label" style={{ marginTop: '0.5rem' }}>Alerts</div>
@@ -561,11 +685,12 @@ export default function Dashboard() {
               type="button"
               className={`dash-nav-item ${bellOpen ? 'active' : ''}`}
               aria-label="Notifications"
+              title="Notifications"
               aria-expanded={bellOpen}
               onClick={() => { setBellOpen(o => !o); closeMobileMenu(); }}
             >
               <div style={{ position: 'relative' }}>
-                <Icon name="bell" size={18} />
+                <RoleNavIcon name="Bell" size={18} />
                 {alertHistory.length > 0 && (
                   <div style={{ position:'absolute', top:'-3px', right:'-3px', width:'9px', height:'9px', background:'#f59e0b', borderRadius:'50%', border:'2px solid var(--bg-card)' }} />
                 )}
@@ -607,7 +732,7 @@ export default function Dashboard() {
             title="Log out"
             onClick={() => navigate('/logout')}
           >
-            <Icon name="logout" size={18} />
+            <RoleNavIcon name="LogOut" size={18} />
             <span>Log out</span>
           </button>
         </aside>
@@ -618,21 +743,24 @@ export default function Dashboard() {
           {/* Page header */}
           <div className="dash-page-header">
             <h1 className="dash-page-title">
-              {activeTab === 'tracking' && 'Active deliveries'}
+              {activeTab === 'tracking' && 'Active requests'}
               {activeTab === 'map' && 'Delivery Map'}
-              {activeTab === 'book'     && 'Book a delivery'}
-              {activeTab === 'history'  && 'Delivery history'}
+              {activeTab === 'book'     && 'Request a Service'}
+              {activeTab === 'history'  && 'Request history'}
+              {activeTab === 'settings' && 'Account settings'}
             </h1>
             <p className="dash-page-sub">
-              {activeTab === 'tracking' && 'Follow each request from confirmation through delivery.'}
-              {activeTab === 'map' && 'Track couriers currently on the way with live location updates.'}
-              {activeTab === 'book'     && 'Share the collection and destination details for your request.'}
-              {activeTab === 'history'  && 'Review your previously completed delivery requests.'}
+              {activeTab === 'tracking' && 'Follow requests as they are reviewed, coordinated and completed.'}
+              {activeTab === 'map' && 'Track active transport requests and courier location updates.'}
+              {activeTab === 'book'     && 'Tell us what you need; pickup and drop-off are only requested when transport is involved.'}
+              {activeTab === 'history'  && 'Review your previously completed service requests.'}
+              {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
           </div>
 
-          {/* Stats row — always visible */}
-          <div className="dash-stats-row">
+          {activeTab === 'settings' && <AccountSettings variant="client" />}
+
+          {activeTab !== 'settings' && <div className="dash-stats-row">
             <div className="dash-stat-card">
               <div className="dash-stat-icon" style={{ background:'rgba(0,82,255,0.1)' }}>
                 <Icon name="map" size={20} style={{ color:'var(--primary)' }} />
@@ -660,25 +788,25 @@ export default function Dashboard() {
                 <div className="dash-stat-lbl">Total requests</div>
               </div>
             </div>
-          </div>
+          </div>}
 
           {activeTab === 'map' && (
             <div className="dash-tracking-map-list">
               {ordersLoading ? (
                 <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)' }}>
-                  <p>Loading active deliveries…</p>
+                  <p>Loading active delivery routes…</p>
                 </div>
-              ) : activeOrders.length === 0 ? (
+              ) : activeDeliveryOrders.length === 0 ? (
                 <div className="empty-state">
                   <Icon name="map" size={32} />
-                  <h3>No active deliveries</h3>
-                  <p>Pickup and delivery maps will appear here when you submit a request.</p>
+                  <h3>No active delivery routes</h3>
+                  <p>Map tracking is used for requests that include collection or transport.</p>
                   <button className="order-btn primary" style={{ margin: '0 auto' }} onClick={() => setActiveTab('tracking')}>
-                    View Active Errands
+                    View Active Requests
                   </button>
                 </div>
               ) : (
-                activeOrders.map(order => (
+                activeDeliveryOrders.map(order => (
                   <article key={order.id} className="order-card status-delivering dash-tracking-map-card">
                     <div className="order-card-top">
                       <div>
@@ -725,29 +853,32 @@ export default function Dashboard() {
               {ordersLoading ? (
                 <div style={{ textAlign:'center', padding:'4rem 2rem', color:'var(--text-muted)' }}>
                   <div style={{ width:36, height:36, border:'3px solid var(--border)', borderTopColor:'var(--primary)', borderRadius:'50%', animation:'spin 1s linear infinite', margin:'0 auto 1rem' }} />
-                  <p>Loading errands…</p>
+                  <p>Loading requests…</p>
                 </div>
               ) : filterOrders('tracking').length === 0 ? (
                 <div className="empty-state">
                   <Icon name="file" size={32} />
-                  <h3>No Active Errands</h3>
-                  <p>{searchTerm || filterStatus !== 'all' ? 'No results match your filters.' : 'Book your first errand to get started!'}</p>
+                  <h3>No Active Requests</h3>
+                  <p>{searchTerm || filterStatus !== 'all' ? 'No results match your filters.' : 'Request your first service to get started.'}</p>
                   <button
                     className="order-btn primary"
                     style={{ margin:'0 auto' }}
                     onClick={() => setActiveTab('book')}
                   >
-                    <Icon name="plus" size={15} /> Book an Errand
+                    <Icon name="plus" size={15} /> Request a Service
                   </button>
                 </div>
               ) : (
                 <div style={{ display:'flex', flexDirection:'column', gap:'1.25rem' }}>
                   {filterOrders('tracking').map(order => {
-                    const stepIdx   = getStepIdx(order.status);
                     const statusKey = getStatusKey(order.status);
-                    const eta       = getETA(order.status);
+                    const hasRoute  = hasDeliveryRoute(order);
+                    const stepIdx   = !hasRoute && order.status === 'Assigned' ? 2 : getStepIdx(order.status);
+                    const eta       = getETA(order.status, hasRoute);
                     const isExp     = expandedId === order.id;
                     const urgOpt    = URGENCY_OPTIONS.find(u => u.value === order.urgency);
+                    const serviceWorkflow = getServiceWorkflow(order.category);
+                    const progressLabels = hasRoute ? STEP_LABELS : ['Submitted', 'Reviewed', 'Coordinating', 'Completed'];
 
                     return (
                       <div key={order.id} className={`order-card status-${statusKey}`} id={`card-${order.id}`}>
@@ -771,13 +902,29 @@ export default function Dashboard() {
                               </div>
                             )}
                           </div>
-                          <div className={`eta-badge ${eta.cls}`} title="Current delivery stage">
+                          <div className={`eta-badge ${eta.cls}`} title="Current request stage">
                             {eta.label}
                           </div>
                         </div>
 
-                        {/* Route */}
-                        <div style={{ display:'flex', gap:'1rem', flexWrap:'wrap', margin:'0.875rem 0', padding:'0.875rem 1rem', background:'var(--bg-light)', borderRadius:'10px' }}>
+                        {!hasRoute && order.serviceDetails && (
+                          <div style={{ margin:'0.875rem 0', padding:'0.875rem 1rem', background:'var(--bg-light)', borderRadius:'10px' }}>
+                            <strong style={{ display:'block', marginBottom:'0.4rem', fontSize:'0.8rem' }}>{serviceWorkflow.title}</strong>
+                            {serviceWorkflow.fields.filter(field => order.serviceDetails[field.name]).map(field => (
+                              <div key={field.name} style={{ fontSize:'0.8rem', color:'var(--text-muted)' }}>
+                                <strong>{field.label}:</strong> {order.serviceDetails[field.name]}
+                              </div>
+                            ))}
+                            {order.serviceDetails.serviceLocation && (
+                              <div style={{ fontSize:'0.8rem', color:'var(--text-muted)' }}>
+                                <strong>{serviceWorkflow.locationLabel || 'Service location'}:</strong> {order.serviceDetails.serviceLocation}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Delivery route */}
+                        {hasRoute && <div style={{ display:'flex', gap:'1rem', flexWrap:'wrap', margin:'0.875rem 0', padding:'0.875rem 1rem', background:'var(--bg-light)', borderRadius:'10px' }}>
                           <div style={{ display:'flex', alignItems:'center', gap:'0.4rem', fontSize:'0.82rem', flex:1, minWidth:'160px' }}>
                             <Icon name="pin" size={16} />
                             <div>
@@ -793,7 +940,7 @@ export default function Dashboard() {
                               <div style={{ fontWeight:600, color:'var(--text-main)' }}>{order.dropoffLocation}</div>
                             </div>
                           </div>
-                        </div>
+                        </div>}
 
                         {/* Progress timeline */}
                         {order.status !== 'Rejected' && <div className="track-timeline">
@@ -807,7 +954,7 @@ export default function Dashboard() {
                                   <div className="track-step-dot">
                                     {isDone ? <Icon name="check" size={13} /> : <span style={{ fontSize:'0.7rem' }}>{i + 1}</span>}
                                   </div>
-                                  <div className="track-step-lbl">{STEP_LABELS[i]}</div>
+                                  <div className="track-step-lbl">{progressLabels[i]}</div>
                                 </div>
                                 {!isLast && (
                                   <div className={`track-connector ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}`} />
@@ -818,7 +965,7 @@ export default function Dashboard() {
                         </div>}
 
                         {/* Rider panel */}
-                        {isExp && (
+                        {isExp && hasRoute && (
                           <div className="rider-panel">
                             <div className="rider-panel-head">
                               <Icon name="user" size={15} /> Assigned Courier
@@ -851,6 +998,14 @@ export default function Dashboard() {
                                 Allocating a rider to your errand…
                               </div>
                             )}
+                          </div>
+                        )}
+                        {isExp && !hasRoute && (
+                          <div className="rider-panel">
+                            <div className="rider-panel-head"><Icon name="file" size={15} /> Service handling</div>
+                            <p style={{ margin: 0, color:'var(--text-muted)', fontSize:'0.85rem' }}>
+                              {serviceWorkflow.description} RME will confirm the scope, quotation and next steps with you.
+                            </p>
                           </div>
                         )}
 
@@ -890,7 +1045,7 @@ export default function Dashboard() {
                         <div className="order-actions">
                           <button className="order-btn" onClick={() => setExpandedId(isExp ? null : order.id)}>
                             <Icon name={isExp ? 'up' : 'down'} size={14} />
-                            {isExp ? 'Hide Details' : 'Rider Details'}
+                            {isExp ? 'Hide Details' : hasRoute ? 'Rider Details' : 'Service Details'}
                           </button>
                           <button className="order-btn" onClick={() => openChat(order.id)}>
                             <Icon name="chat" size={14} />
@@ -903,7 +1058,7 @@ export default function Dashboard() {
                             </button>
                           )}
                         </div>
-                        <DeliveryMap order={order} />
+                        {hasRoute && <DeliveryMap order={order} />}
                       </div>
                     );
                   })}
@@ -936,51 +1091,9 @@ export default function Dashboard() {
                     ))}
                   </div>
 
-                  <details className="wizard-estimate-nav">
-                    <summary className="wizard-estimate-toggle">
-                      <span>Live estimate</span>
-                      <strong>GHS {costs.total.toFixed(2)}</strong>
-                      <Icon name="down" size={14} />
-                    </summary>
-                    <div className="wizard-estimate-dropdown">
-                      <div className="wizard-sidebar-card">
-                        <div style={{ fontSize:'0.75rem', fontWeight:700, letterSpacing:'0.08em', textTransform:'uppercase', color:'var(--text-muted)', marginBottom:'1rem' }}>💰 Live Estimate</div>
-                        <p style={{ fontSize:'0.78rem', color:'var(--text-muted)', marginBottom:'1.25rem', lineHeight:1.5 }}>Dynamic pricing based on service & priority.</p>
-
-                        <div className="estimate-row">
-                          <span>Base Rate</span>
-                          <strong>GHS {costs.base.toFixed(2)}</strong>
-                        </div>
-                        <div className="estimate-row">
-                          <span>Urgency Add-on</span>
-                          <strong style={{ color: costs.surcharge > 0 ? '#d97706' : 'var(--text-muted)' }}>+GHS {costs.surcharge.toFixed(2)}</strong>
-                        </div>
-                        <div className="estimate-row">
-                          <span>VAT (5%)</span>
-                          <strong>GHS {costs.tax.toFixed(2)}</strong>
-                        </div>
-                        <div className="estimate-total-box" style={{ marginTop:'1rem' }}>
-                          <span style={{ fontWeight:600, fontSize:'0.9rem' }}>Total</span>
-                          <strong style={{ fontSize:'1.4rem' }}>GHS {costs.total.toFixed(2)}</strong>
-                        </div>
-
-                        {urgency && (
-                          <div style={{ marginTop:'1rem', background:'rgba(0,82,255,0.06)', border:'1px solid rgba(0,82,255,0.15)', borderRadius:'10px', padding:'0.875rem', fontSize:'0.8rem' }}>
-                            <div style={{ fontWeight:700, color:'var(--primary)', marginBottom:'0.35rem' }}>⏱ Dispatch ETA</div>
-                            <div style={{ color:'var(--text-muted)' }}>
-                              {urgency === 'Express'  ? 'Your errand will be dispatched in ~5 minutes.' : ''}
-                              {urgency === 'Urgent'   ? 'Rider assigned within ~20 minutes.' : ''}
-                              {urgency === 'Standard' ? 'Handled within the next 24 hours.' : ''}
-                            </div>
-                          </div>
-                        )}
-
-                        <div style={{ marginTop:'0.875rem', padding:'0.75rem', background:'rgba(16,185,129,0.07)', borderRadius:'10px', border:'1px solid rgba(16,185,129,0.2)', fontSize:'0.75rem', color:'var(--text-main)', lineHeight:1.5 }}>
-                          💡 <strong>Tip:</strong> Express pricing is ideal for time-critical errands like visa or courier runs.
-                        </div>
-                      </div>
-                    </div>
-                  </details>
+                  <p className="service-request-quote-note">
+                    Each assignment is scoped and quoted individually. We confirm availability, service fees and any third-party costs before proceeding.
+                  </p>
                 </div>
 
                 <form onSubmit={handleBookErrand} id="errand-wizard-form">
@@ -988,72 +1101,48 @@ export default function Dashboard() {
                   {/* Step 1: Category */}
                   <div className={`wizard-panel ${currentStep === 1 ? 'active' : ''}`}>
                     <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>What service do you need?</h2>
-                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Choose the category that best fits your errand.</p>
+                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Choose the type of assistance or coordination you need.</p>
                     <div className="cat-grid">
                       {categoriesList.map(cat => (
                         <div
                           key={cat.value}
                           className={`cat-card ${category === cat.value ? 'selected' : ''}`}
-                          onClick={() => setCategory(cat.value)}
+                          onClick={() => {
+                            if (category !== cat.value) {
+                              setCategory(cat.value);
+                              setServiceDetails({});
+                              setPickup('');
+                              setDropoff('');
+                            }
+                          }}
                           id={`cat-${cat.value.replace(/\W/g,'-')}`}
                         >
                           <div className="cat-icon">{cat.icon}</div>
                           <div className="cat-name">{cat.value}</div>
                           <div className="cat-desc">{cat.desc}</div>
-                          <div className="cat-price">From GHS {cat.base}</div>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  {/* Step 2: Route */}
+                  {/* Step 2: Service-specific request details */}
                   <div className={`wizard-panel ${currentStep === 2 ? 'active' : ''}`}>
-                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>Where are we going?</h2>
-                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.5rem' }}>Enter pickup and dropoff addresses in Accra.</p>
-
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="pickup-input">Pickup Location *</label>
-                      <div className="route-input-wrap">
-                        <Icon name="pin" size={16} />
-                        <input
-                          id="pickup-input"
-                          className="route-input location-input-field"
-                          type="text"
-                          placeholder="E.g., Plot 12, East Legon, Accra"
-                          value={pickup}
-                          onChange={e => setPickup(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ display:'flex', justifyContent:'center', color:'var(--text-muted)', margin:'0.5rem 0', fontSize:'1.25rem' }}>↓</div>
-
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="dropoff-input">Dropoff Location *</label>
-                      <div className="route-input-wrap">
-                        <Icon name="target" size={16} />
-                        <input
-                          id="dropoff-input"
-                          className="route-input location-input-field"
-                          type="text"
-                          placeholder="E.g., Airport Residential Area, Accra"
-                          value={dropoff}
-                          onChange={e => setDropoff(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    {pickup && dropoff && (
-                      <div style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.25)', borderRadius:'10px', padding:'0.75rem 1rem', fontSize:'0.82rem', color:'#059669', display:'flex', alignItems:'center', gap:'0.5rem' }}>
-                        <Icon name="check" size={14} /> Route saved: <strong>{pickup}</strong> → <strong>{dropoff}</strong>
-                      </div>
-                    )}
+                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'1rem' }}>Request details</h2>
+                    <ServiceRequestFields
+                      category={category}
+                      details={serviceDetails}
+                      onDetailsChange={setServiceDetails}
+                      pickup={pickup}
+                      onPickupChange={setPickup}
+                      dropoff={dropoff}
+                      onDropoffChange={setDropoff}
+                    />
                   </div>
 
-                  {/* Step 3: Priority & Details */}
+                  {/* Step 3: Timing & Details */}
                   <div className={`wizard-panel ${currentStep === 3 ? 'active' : ''}`}>
-                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>Priority & Instructions</h2>
-                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Set urgency and describe the errand clearly.</p>
+                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>Timing & Instructions</h2>
+                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Tell us your preferred timing and any additional instructions.</p>
 
                     <div className="urgency-grid" style={{ marginBottom:'1.5rem' }}>
                       {URGENCY_OPTIONS.map(opt => (
@@ -1067,71 +1156,44 @@ export default function Dashboard() {
                             <div className="urgency-option-name">{opt.label}</div>
                             <div className="urgency-option-desc">{opt.sub}</div>
                           </div>
-                          <span className="urgency-option-price" style={{ color: opt.price > 0 ? '#d97706' : '#059669' }}>
-                            {opt.price > 0 ? `+GHS ${opt.price}` : 'Included'}
+                          <span className="urgency-option-price" style={{ color: opt.colour }}>
+                            Timing preference
                           </span>
                         </div>
                       ))}
                     </div>
 
                     <div className="form-group">
-                      <label className="form-label" htmlFor="errand-desc">Detailed Instructions *</label>
+                      <label className="form-label" htmlFor="errand-desc">Additional instructions *</label>
                       <textarea
                         id="errand-desc"
                         className="route-input"
                         rows={4}
                         style={{ resize:'vertical', paddingLeft:'1rem' }}
-                        placeholder="E.g., 'Collect a document from the notary on the 2nd floor. Ask for Mrs. Asante, show this reference: XY-2024…'"
+                        placeholder="Share useful context, access arrangements, approvals or other instructions."
                         value={description}
                         onChange={e => setDescription(e.target.value)}
                         maxLength={500}
                       />
                       <div style={{ fontSize:'0.72rem', color:'var(--text-muted)', marginTop:'0.35rem', textAlign:'right' }}>{description.length}/500</div>
                     </div>
+                    <p className="service-request-quote-note">Requested timing is subject to review and availability. RME will confirm the scope, quotation and any third-party costs before proceeding.</p>
                   </div>
 
                   {/* Step 4: Confirm */}
                   <div className={`wizard-panel ${currentStep === 4 ? 'active' : ''}`}>
-                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>Attach Files & Confirm</h2>
-                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Optional documents, then review your order.</p>
-
-                    <div className="drop-zone" id="drop-zone" onClick={() => fileInputRef.current?.click()} style={{ marginBottom:'1.25rem' }}>
-                      <input type="file" multiple ref={fileInputRef} style={{ display:'none' }}
-                        onChange={e => {
-                          const f = Array.from(e.target.files);
-                          setSelectedFiles(prev => [...prev, ...f]);
-                          triggerToast(`${f.length} file(s) attached`, 'success');
-                        }}
-                      />
-                      <Icon name="upload" size={28} style={{ margin:'0 auto 0.75rem', display:'block' }} />
-                      <p style={{ margin:'0 0 0.25rem', fontWeight:600, fontSize:'0.9rem' }}>Click to browse files</p>
-                      <span style={{ fontSize:'0.75rem', color:'var(--text-muted)' }}>PDF, JPG, PNG — max 10MB each</span>
-                    </div>
-
-                    {selectedFiles.length > 0 && (
-                      <div style={{ display:'flex', flexWrap:'wrap', gap:'0.5rem', marginBottom:'1.25rem' }}>
-                        {selectedFiles.map((f, i) => (
-                          <div key={i} style={{ display:'flex', alignItems:'center', gap:'0.4rem', background:'rgba(0,82,255,0.07)', border:'1px solid rgba(0,82,255,0.2)', borderRadius:'8px', padding:'0.35rem 0.65rem', fontSize:'0.75rem', fontWeight:500, color:'var(--primary)' }}>
-                            <Icon name="file" size={12} />
-                            {f.name.slice(0,18)}{f.name.length > 18 ? '…' : ''}
-                            <button type="button" onClick={() => setSelectedFiles(prev => prev.filter((_,j)=>j!==i))}
-                              style={{ background:'none', border:'none', cursor:'pointer', color:'var(--text-muted)', padding:0, display:'flex', alignItems:'center' }}>
-                              <Icon name="x" size={12} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    <h2 style={{ fontSize:'1.15rem', fontWeight:800, marginBottom:'0.35rem' }}>Review & Confirm</h2>
+                    <p style={{ color:'var(--text-muted)', fontSize:'0.85rem', marginBottom:'1.25rem' }}>Check the request details before submitting.</p>
 
                     {/* Review summary */}
                     <div style={{ background:'var(--bg-light)', borderRadius:'12px', padding:'1.1rem 1.25rem', border:'1px solid var(--border)' }}>
-                      <div style={{ fontWeight:700, fontSize:'0.85rem', marginBottom:'0.875rem', color:'var(--text-main)' }}>📋 Order Summary</div>
+                      <div style={{ fontWeight:700, fontSize:'0.85rem', marginBottom:'0.875rem', color:'var(--text-main)' }}>📋 Service Request Summary</div>
                       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.75rem', fontSize:'0.82rem' }}>
                         {[
                           ['Service', category],
-                          ['Priority', urgency],
-                          ['Pickup', pickup],
-                          ['Dropoff', dropoff],
+                          ['Timing preference', urgency],
+                          ...(requiresDeliveryRoute(category, serviceDetails) ? [['Pickup', pickup], ['Destination', dropoff]] : []),
+                          ...(serviceDetails.serviceLocation ? [[getServiceWorkflow(category).locationLabel || 'Service location', serviceDetails.serviceLocation]] : []),
                         ].map(([k,v]) => (
                           <div key={k}>
                             <div style={{ color:'var(--text-muted)', fontSize:'0.68rem', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:'0.15rem' }}>{k}</div>
@@ -1139,6 +1201,14 @@ export default function Dashboard() {
                           </div>
                         ))}
                       </div>
+                      {Object.entries(serviceDetails).filter(([key, value]) => value && key !== 'requiresTransport' && key !== 'serviceLocation').map(([key, value]) => (
+                        <div key={key} style={{ marginTop:'0.55rem', fontSize:'0.82rem' }}>
+                          <span style={{ color:'var(--text-muted)', fontWeight:700 }}>
+                            {getServiceWorkflow(category).fields.find(field => field.name === key)?.label || key}:
+                          </span>{' '}
+                          <span style={{ color:'var(--text-main)' }}>{value}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
@@ -1157,7 +1227,7 @@ export default function Dashboard() {
                       ) : (
                         <button type="submit" className="order-btn primary" disabled={bookingLoading} id="confirm-book-btn"
                           style={{ opacity: bookingLoading ? 0.7 : 1 }}>
-                          {bookingLoading ? '⏳ Booking…' : '✓ Confirm & Book'}
+                          {bookingLoading ? '⏳ Submitting…' : '✓ Submit Request'}
                         </button>
                       )}
                     </div>
@@ -1178,7 +1248,7 @@ export default function Dashboard() {
                     id="history-search"
                     className="dash-search-input"
                     type="text"
-                    placeholder="Search delivery history…"
+                    placeholder="Search request history…"
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                   />
@@ -1188,7 +1258,7 @@ export default function Dashboard() {
               {filterOrders('history').length === 0 ? (
                 <div className="empty-state">
                   <Icon name="file" size={30} />
-                  <h3>No delivery history</h3>
+                  <h3>No request history</h3>
                   <p>{searchTerm ? 'No results for that search.' : 'Completed and closed requests will appear here.'}</p>
                 </div>
               ) : (
@@ -1216,14 +1286,23 @@ export default function Dashboard() {
                         </div>
 
                         <div className="history-meta-grid">
-                          <div className="history-meta-item">
-                            <span className="history-meta-label">Pickup</span>
-                            <span className="history-meta-value">{order.pickupLocation}</span>
-                          </div>
-                          <div className="history-meta-item">
-                            <span className="history-meta-label">Dropoff</span>
-                            <span className="history-meta-value">{order.dropoffLocation}</span>
-                          </div>
+                          {hasDeliveryRoute(order) ? (
+                            <>
+                              <div className="history-meta-item">
+                                <span className="history-meta-label">Pickup</span>
+                                <span className="history-meta-value">{order.pickupLocation}</span>
+                              </div>
+                              <div className="history-meta-item">
+                                <span className="history-meta-label">Destination</span>
+                                <span className="history-meta-value">{order.dropoffLocation}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="history-meta-item">
+                              <span className="history-meta-label">{getServiceWorkflow(order.category).locationLabel || 'Service location'}</span>
+                              <span className="history-meta-value">{order.serviceDetails?.serviceLocation || 'Coordinated service'}</span>
+                            </div>
+                          )}
                           <div className="history-meta-item">
                             <span className="history-meta-label">Courier</span>
                             <span className="history-meta-value">{order.riderName || '—'}</span>
@@ -1240,14 +1319,15 @@ export default function Dashboard() {
                               className="order-btn primary"
                               onClick={() => {
                                 setCategory(order.category);
-                                setPickup(order.pickupLocation);
-                                setDropoff(order.dropoffLocation);
+                                setPickup(order.pickupLocation || '');
+                                setDropoff(order.dropoffLocation || '');
+                                setServiceDetails(order.serviceDetails || {});
                                 setDescription('');
-                                setCurrentStep(3);
+                                setCurrentStep(2);
                                 setActiveTab('book');
                               }}
                             >
-                              <Icon name="plus" size={14} /> Request again
+                              <Icon name="plus" size={14} /> Request this service again
                             </button>
                           )}
                         </div>

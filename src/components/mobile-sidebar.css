@@ -3,7 +3,150 @@
   display: none;
 }
 
+.portal-sidebar-collapse-button {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  margin: 0 0 0 auto;
+  border: 1px solid #e1e5ea;
+  border-radius: 9px;
+  background: #fff;
+  color: #526579;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.portal-sidebar-collapse-button:hover {
+  border-color: #b7c8d8;
+  background: #f3f7fa;
+  color: #1d5e91;
+}
+
+.portal-sidebar-collapse-button:focus-visible {
+  outline: 2px solid #376b96;
+  outline-offset: 2px;
+}
+
+@media (min-width: 901px) {
+  .portal-sidebar-collapsed {
+    width: 76px !important;
+    min-width: 76px !important;
+    max-width: 76px !important;
+    flex: 0 0 76px !important;
+    padding-right: 0.7rem !important;
+    padding-left: 0.7rem !important;
+  }
+
+  .portal-sidebar-collapsed .portal-logo-copy,
+  .portal-sidebar-collapsed .admin-sidebar-brand p,
+  .portal-sidebar-collapsed .employee-brand p,
+  .portal-sidebar-collapsed .rider-brand > span,
+  .portal-sidebar-collapsed .dash-sidebar-label,
+  .portal-sidebar-collapsed .dash-user-details,
+  .portal-sidebar-collapsed .dash-profile-edit,
+  .portal-sidebar-collapsed .employee-courier-identity > div,
+  .portal-sidebar-collapsed .rider-profile-copy,
+  .portal-sidebar-collapsed .rider-vehicle-meta,
+  .portal-sidebar-collapsed .rider-duty-toggle > span,
+  .portal-sidebar-collapsed .dash-nav-item > span:not(.nav-badge),
+  .portal-sidebar-collapsed .admin-nav-btn > span:not(.admin-nav-badge),
+  .portal-sidebar-collapsed .employee-nav-btn > span:not(.employee-nav-badge),
+  .portal-sidebar-collapsed .rider-nav-button > span {
+    display: none !important;
+  }
+
+  .portal-sidebar-collapsed .portal-logo {
+    justify-content: center;
+  }
+
+  .portal-sidebar-collapsed .dash-sidebar-brand,
+  .portal-sidebar-collapsed .admin-sidebar-brand,
+  .portal-sidebar-collapsed .employee-brand,
+  .portal-sidebar-collapsed .rider-brand {
+    display: flex;
+    justify-content: center;
+    padding-right: 0.15rem;
+    padding-left: 0.15rem;
+  }
+
+  .portal-sidebar-collapsed .dash-user-card,
+  .portal-sidebar-collapsed .employee-courier-card,
+  .portal-sidebar-collapsed .rider-profile-card {
+    align-items: center;
+    padding: 0.5rem;
+  }
+
+  .portal-sidebar-collapsed .employee-courier-identity,
+  .portal-sidebar-collapsed .rider-profile-row {
+    justify-content: center;
+  }
+
+  .portal-sidebar-collapsed .dash-user-profile {
+    align-items: center;
+  }
+
+  .portal-sidebar-collapsed .dash-nav-item,
+  .portal-sidebar-collapsed .admin-nav-btn,
+  .portal-sidebar-collapsed .employee-nav-btn,
+  .portal-sidebar-collapsed .rider-nav-button,
+  .portal-sidebar-collapsed .admin-workspace-action {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    padding-right: 0.45rem;
+    padding-left: 0.45rem;
+  }
+
+  .portal-sidebar-collapsed .admin-workspace-action > span {
+    display: none;
+  }
+
+  .portal-sidebar-collapsed .dash-bell-wrap {
+    width: 100%;
+  }
+
+  .portal-sidebar-collapsed .dash-logout-item {
+    justify-content: center;
+  }
+
+  .portal-sidebar-collapsed .admin-nav-badge,
+  .portal-sidebar-collapsed .employee-nav-badge,
+  .portal-sidebar-collapsed .rider-nav-button b,
+  .portal-sidebar-collapsed .nav-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    transform: translate(20%, -20%);
+  }
+
+  .portal-sidebar-collapsed .rider-sidebar-footer {
+    align-items: center;
+  }
+
+  .portal-sidebar-collapsed .rider-duty-toggle {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+
+  .portal-sidebar-collapsed .employee-logout {
+    justify-content: center;
+  }
+
+  .portal-sidebar-collapsed .rider-safety-note span,
+  .portal-sidebar-collapsed .rider-logout-button span {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
+  .portal-sidebar-collapse-button {
+    display: none;
+  }
+
   .mobile-sidebar-toggle {
     position: fixed;
     z-index: 1502;
@@ -28,6 +171,10 @@
   .mobile-sidebar-toggle > span:first-child {
     font-size: 1.15rem;
     line-height: 1;
+  }
+
+  .mobile-sidebar-toggle > svg {
+    flex: 0 0 auto;
   }
 
   .mobile-sidebar-backdrop {

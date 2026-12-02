@@ -49,7 +49,7 @@ export function AuthProvider({ children }) {
             setUserData({ role: "user" });
           }
         } catch (error) {
-          console.error("Error fetching user data from Postgres:", error);
+          console.error("Error fetching user data from MySQL:", error);
           setUserData({ role: "user" });
         }
       } else {
@@ -183,13 +183,18 @@ export function AuthProvider({ children }) {
     await signOut(auth);
   };
 
+  const updateUserData = updatedData => {
+    setUserData(currentData => ({ ...currentData, ...updatedData }));
+  };
+
   const value = {
     currentUser,
     userData,
     loading,
     login,
     signup,
-    logout
+    logout,
+    updateUserData
   };
 
   return (

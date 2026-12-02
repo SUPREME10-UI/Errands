@@ -18,17 +18,21 @@ import {
   Phone,
   RefreshCw,
   Route,
+  Settings,
   ShieldCheck,
   Truck,
   UserRound,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import AccountSettings from '../components/AccountSettings';
 import MobileSidebarControls from '../components/MobileSidebarControls';
+import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import {
   getMessages,
   getOrders,
   getRiders,
+  getRiderProfilePicture,
   sendMessage,
   updateOrder,
   updateRiderAvailability,
@@ -187,6 +191,7 @@ export default function Rider() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [profilePictureUrl, setProfilePictureUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [profileError, setProfileError] = useState('');
@@ -198,6 +203,7 @@ export default function Rider() {
   const [chatOrder, setChatOrder] = useState(null);
   const [toast, setToast] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   const riderName = profile?.name || userData?.name || currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Rider';
@@ -235,6 +241,31 @@ export default function Rider() {
     const intervalId = window.setInterval(() => loadPortal(), 20000);
     return () => window.clearInterval(intervalId);
   }, [loadPortal]);
+
+  useEffect(() => {
+    let active = true;
+    let imageUrl = '';
+    if (!profile?.hasProfilePicture) {
+      setProfilePictureUrl('');
+      return undefined;
+    }
+
+    getRiderProfilePicture(profile.id).then(url => {
+      imageUrl = url || '';
+      if (active) {
+        setProfilePictureUrl(imageUrl);
+      } else if (imageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imageUrl);
+      }
+    }).catch(error => {
+      console.error('Unable to load rider profile picture:', error);
+    });
+
+    return () => {
+      active = false;
+      if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl);
+    };
+  }, [profile?.id, profile?.hasProfilePicture]);
 
   const myOrders = useMemo(() => orders.filter(order =>
     normalizeName(order.riderName) === normalizeName(riderName)
@@ -314,6 +345,7 @@ export default function Rider() {
     { id: 'deliveries', label: 'My deliveries', icon: Package, count: openOrders.length },
     { id: 'navigation', label: 'Route & live map', icon: MapPinned, count: inTransitOrders.length || undefined },
     { id: 'history', label: 'Completed', icon: CheckCircle2, count: completedOrders.length },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const pageTitle = {
@@ -321,6 +353,7 @@ export default function Rider() {
     deliveries: 'My deliveries',
     navigation: 'Route & live map',
     history: 'Delivery history',
+    settings: 'Account settings',
   }[activeTab];
 
   return (
@@ -333,7 +366,12 @@ export default function Rider() {
         sidebarId="rider-dashboard-sidebar"
       />
 
-      <aside id="rider-dashboard-sidebar" className={`rider-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+      <aside id="rider-dashboard-sidebar" className={`rider-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''} ${sidebarCollapsed ? 'portal-sidebar-collapsed' : ''}`}>
+        <SidebarCollapseButton
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed(value => !value)}
+          sidebarId="rider-dashboard-sidebar"
+        />
         <div className="rider-brand">
           <PortalLogo />
           <span>RIDER WORKSPACE</span>
@@ -341,7 +379,11 @@ export default function Rider() {
 
         <div className="rider-profile-card">
           <div className="rider-profile-row">
-            <span className="rider-avatar"><UserRound size={20} /></span>
+            <span className="rider-avatar">
+              {profilePictureUrl
+                ? <img src={profilePictureUrl} alt={`${riderName} profile`} />
+                : <UserRound size={20} />}
+            </span>
             <div className="rider-profile-copy">
               <strong>{riderName}</strong>
               <span>{profile?.vehicleType || 'Rider account'}</span>
@@ -354,11 +396,13 @@ export default function Rider() {
           <button
             type="button"
             className={`rider-duty-toggle ${isOnDuty ? 'on' : 'off'}`}
+            aria-label={availabilitySaving ? 'Updating availability' : isOnDuty ? 'On duty, available' : 'Off duty'}
+            title={availabilitySaving ? 'Updating availability' : isOnDuty ? 'On duty, available' : 'Off duty'}
             onClick={updateAvailability}
             disabled={!profile?.id || availabilitySaving}
           >
             <i />
-            {availabilitySaving ? 'Updating availability…' : isOnDuty ? 'On duty · Available' : 'Off duty'}
+            <span>{availabilitySaving ? 'Updating availability…' : isOnDuty ? 'On duty · Available' : 'Off duty'}</span>
           </button>
         </div>
 
@@ -368,6 +412,8 @@ export default function Rider() {
             <button
               type="button"
               className={`rider-nav-button ${activeTab === id ? 'active' : ''}`}
+              title={sidebarCollapsed ? label : undefined}
+              aria-label={label}
               key={id}
               onClick={() => { setActiveTab(id); closeMobileMenu(); }}
             >
@@ -380,8 +426,8 @@ export default function Rider() {
 
         <div className="rider-sidebar-footer">
           <div className="rider-safety-note"><ShieldCheck size={17} /><span>Drive safely. Keep clients updated.</span></div>
-          <button className="rider-logout-button" type="button" onClick={() => navigate('/logout')}>
-            <LogOut size={17} /> Sign out
+          <button className="rider-logout-button" type="button" aria-label="Sign out" title="Sign out" onClick={() => navigate('/logout')}>
+            <LogOut size={17} /><span>Sign out</span>
           </button>
         </div>
       </aside>
@@ -390,31 +436,33 @@ export default function Rider() {
         <header className="rider-topbar">
           <div className="rider-breadcrumb"><Truck size={16} /><span>Rider portal</span><ChevronRight size={15} /><strong>{pageTitle}</strong></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            {openOrders.length > 0 && (
+            {activeTab !== 'settings' && openOrders.length > 0 && (
               <button type="button" className="rider-refresh-button" onClick={() => setActiveTab('deliveries')}>
                 <Package size={16} />
                 <span>{openOrders.length} assigned</span>
               </button>
             )}
-            <button type="button" className="rider-refresh-button" onClick={() => loadPortal(true)} disabled={refreshing}>
+            {activeTab !== 'settings' && <button type="button" className="rider-refresh-button" onClick={() => loadPortal(true)} disabled={refreshing}>
               <RefreshCw size={16} className={refreshing ? 'spinning' : ''} />
               <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
-            </button>
+            </button>}
           </div>
         </header>
 
         <div className="rider-page">
-          {profileError && (
+          {activeTab !== 'settings' && profileError && (
             <div className="rider-alert error" role="alert">
               <CircleHelp size={18} /><span>{profileError}</span>
             </div>
           )}
-          {ordersError && (
+          {activeTab !== 'settings' && ordersError && (
             <div className="rider-alert error" role="alert">
               <CircleHelp size={18} /><span>{ordersError}</span>
               <button type="button" onClick={() => loadPortal(true)}>Try again</button>
             </div>
           )}
+
+          {activeTab === 'settings' && <AccountSettings variant="rider" />}
 
           {activeTab === 'home' && (
             <>

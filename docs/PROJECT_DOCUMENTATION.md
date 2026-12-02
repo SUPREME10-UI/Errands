@@ -6,7 +6,7 @@ For requirements and acceptance criteria, see [the SRS](./SRS.md). The canonical
 
 ## 1. Product overview
 
-Run My Errand (RME) is a Ghana-focused service coordination application. Customers can request errands and follow their status. Front desk employees coordinate orders and dispatch riders. Riders work assigned deliveries, share location while in transit, and communicate with customers. Administrators manage orders, staff, services, user roles, enquiries, and staff activity records.
+Run My Errand (RME) is a Ghana-based assistance and coordination company serving individuals, families, businesses and clients abroad. Its services include personal and lifestyle assistance, corporate support, property coordination, procurement, site inspections, documentation assistance and diaspora support. Customers submit service-specific requests and follow progress; only assignments that involve collection or transport use courier dispatch and live route tracking.
 
 The application has two principal runtime modes:
 
@@ -19,8 +19,8 @@ The login screen includes demo shortcuts. In demo mode the client derives a mock
 
 | Role | Main capabilities |
 | --- | --- |
-| Customer (`user`) | Create a profile, submit errands, view own orders, use order chat, view permitted delivery tracking, and confirm a delivery as complete. |
-| Front desk employee (`employee`) | Review incoming orders, coordinate clients, assign riders, and track active deliveries. |
+| Customer (`user`) | Create a profile, submit service-specific requests, view own requests, use order chat, view permitted delivery tracking, and confirm a delivery as complete. |
+| Front desk employee (`employee`) | Review incoming requests, start coordination for non-delivery services, assign riders to transport requests, and track active delivery routes. |
 | Rider (`rider`) | View assigned deliveries, accept and progress work, set availability, share GPS while in transit, and message customers. |
 | Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, contact messages, and the staff activity log. |
 
@@ -62,6 +62,7 @@ In development, Vite on port `5173` proxies `/api` and `/js/env-config.js` to Ex
 │  ├─ components/                Shared navigation, maps, forms, and UI
 │  ├─ pages/                     Public pages and role-specific portals
 │  ├─ lib/dbHelper.js            Frontend API and demo-mode data helpers
+│  ├─ lib/serviceWorkflows.js    Shared service intake, location and handling definitions
 │  ├─ lib/runtimeMode.js         Demo-mode selection
 │  └─ firebaseConfig.js          Firebase client initialization
 ├─ server.js                     Express API, DB initialization, auth, mail
@@ -72,7 +73,7 @@ In development, Vite on port `5173` proxies `/api` and `/js/env-config.js` to Ex
 └─ .env                          Local secrets/configuration; ignored by Git
 ```
 
-`dist/` is generated build output, not the source of truth. `public/` includes assets and older standalone HTML/JavaScript pages; the current main application routes and screens are implemented under `src/`. The nested `errands/` directory is a separate default React/Vite starter with its own package file; root-level scripts run the RME application, not that starter.
+`dist/` is generated build output, not the source of truth. `public/` includes assets and older standalone HTML/JavaScript pages; the current main application routes and screens are implemented under `src/`.
 
 ## 5. Frontend routes and screens
 
@@ -87,24 +88,24 @@ The route table is in `src/App.jsx`. Portals are rendered without the public hea
 | `/testimonials` | Public | Publicly approved customer testimonials and submission entry point. |
 | `/privacy`, `/terms` | Public | Legal pages. |
 | `/login`, `/signup`, `/logout` | Public entry points | Sign in, create a customer account, and sign out. |
-| `/book-now` | Public page; sign-in required to submit | Standalone errand booking form. |
-| `/dashboard` | Customer | Customer order tracking, map, booking, history, and order conversation. |
-| `/employee` | Front desk employee | Desk overview, incoming orders, rider dispatch, and delivery tracking. |
-| `/rider` | Rider | Rider dashboard, assigned deliveries, route/live map, and completed work. |
-| `/admin` | Administrator | Operations overview, orders, dispatch, tracking, services, staff, activity log, users, and contact enquiries. |
+| `/book-now` | Public page; sign-in required to submit | Standalone service request form with category-specific intake. |
+| `/dashboard` | Customer | Customer order tracking, map, booking, history, order conversation, and account settings. |
+| `/employee` | Front desk employee | Desk overview, incoming orders, rider dispatch, delivery tracking, and account settings. |
+| `/rider` | Rider | Rider dashboard, assigned deliveries, route/live map, completed work, and account settings. |
+| `/admin` | Administrator | Operations overview, orders, dispatch, tracking, services, staff, activity log, users, contact enquiries, and account settings. |
 | `/foundation` | Public redirect | Redirects to the foundation section on `/about`. |
 
 ### Customer dashboard
 
-The dashboard has Active Deliveries, Delivery Map, Book an Errand, and Delivery History views. Booking captures service category, pickup and drop-off locations, errand details, and urgency. Displayed service prices and urgency adjustments are client-side estimates; there is no payment processor or payment record in the current API.
+The dashboard opens on Request a Service, followed by Active Requests, Delivery Map, Request History, and Settings. Settings lets the signed-in customer update their name, phone, address, profile photo, and password. Booking uses service-specific intake fields and handling steps. Pickup and destination are required only for parcel services or when a request explicitly includes transport; property, site, documentation, corporate and diaspora coordination use the relevant service location and details instead. The location button can request the browser's current location after a user click; coordinates are sent to OpenStreetMap Nominatim for a readable place name. Quotes are confirmed after review; the current API has no payment processor or payment record.
 
 ### Front desk portal
 
-The front desk portal refreshes its orders and rider roster periodically. Employees review requests, dispatch an available rider, and view routes and GPS updates.
+The front desk portal refreshes its requests and team roster periodically. Employees can start coordination on non-delivery requests, dispatch an available rider only for transport requests, and view delivery routes and GPS updates. Its Settings view provides the signed-in employee's own profile and password controls.
 
 ### Rider portal
 
-The rider portal includes My Day, My Deliveries, Route & Live Map, and Completed. A rider can switch between on-duty and off-duty when a linked profile is available. The portal uses the signed-in email to resolve the rider's staff profile.
+The rider portal includes My Day, My Deliveries, Route & Live Map, Completed, and Settings. A rider can switch between on-duty and off-duty when a linked profile is available. The portal uses the signed-in email to resolve the rider's staff profile.
 
 ### Administrator portal
 
@@ -119,6 +120,7 @@ The admin portal has the following sections:
 - **Staff Activity Log:** staff sign-ins, duty changes, delivery activity, timestamps, and durations.
 - **Clients & System Users:** view accounts and change roles.
 - **Contact Inquiries:** review, update, publish eligible testimonials, and delete messages.
+- **Settings:** update the administrator's own profile, photo, and password.
 
 ## 6. Main workflows
 
@@ -126,20 +128,27 @@ The admin portal has the following sections:
 
 1. A customer registers through Firebase Authentication.
 2. The client sends the Firebase UID, email, and profile fields to `POST /api/users`; the server only accepts a profile for the authenticated UID.
-3. On sign-in, the client fetches the profile and routes the user to the portal matching the MySQL role.
-4. The customer submits an order. The server verifies ownership and writes it to `orders` with `Pending Assignment`.
-5. The customer can track status, view permitted location, chat, and confirm completion while the order is out for delivery.
+3. Signed-in users can update their name, phone, and address in their portal's Settings view. Staff profile name and phone changes are also synchronized to the staff roster.
+4. Users can change their profile photo from Settings (or the client dashboard sidebar); it is resized in the browser and stored in MySQL.
+5. Password changes reauthenticate with Firebase; non-password sign-in providers receive a Firebase password-reset email option. Passwords are never stored in MySQL.
+6. On sign-in, the client fetches the profile and routes the user to the portal matching the MySQL role.
+7. The customer selects a service and completes its specific intake fields and handling notes.
+8. The server validates the service-specific details and route requirement, then writes the request and its JSON `service_details` to `orders` with `Pending Assignment`.
+9. Coordination-only requests are reviewed and progressed by front desk staff without courier assignment or delivery tracking.
+10. Requests that require collection or transport include pickup and destination locations and can be dispatched to a rider.
+11. The customer can track status, view permitted delivery location, chat, and confirm completion while a transport request is out for delivery.
 
 ### Staff provisioning
 
-1. An administrator creates a front desk or rider profile, including email, type, status, and Ghana Card number.
+1. An administrator creates a front desk or rider profile, including email, type, status, Ghana Card number, and an optional JPEG, PNG, or WebP profile photo. The photo source menu can open a live camera preview for taking a picture or a file picker for uploading one.
 2. The server creates or associates a Firebase Auth login, writes the application profile in `users` and the staff record in `riders`, and emails a Firebase password setup link.
 3. Passwords are not stored in MySQL. The admin can send another setup link from the staff edit workflow.
-4. Staff email and type are locked during profile edits to prevent an account/profile role mismatch.
+4. The profile photo is resized in the browser and stored in MySQL. Admins can view it when editing a staff record; the signed-in employee or rider can view their own photo in their portal.
+5. Staff email and type are locked during profile edits to prevent an account/profile role mismatch.
 
 ### Order lifecycle
 
-Typical status values include `Pending Assignment`, `Order Ready`, `Assigned`, `Accepted`, `Out for Delivery`, `Completed`, and `Rejected`.
+Typical status values include `Pending Assignment`, `Order Ready`, `Assigned`, `Accepted`, `Out for Delivery`, `Completed`, and `Rejected`. `Assigned` can represent a coordination request being actively handled; courier-only statuses and rider assignment are restricted to requests with a pickup and destination.
 
 - An employee dispatches a rider and normally sets the order to `Order Ready`.
 - Administrators can use the order-management and approve/reject actions.
@@ -170,9 +179,13 @@ All paths below are relative to the application origin. Protected endpoints requ
 | --- | --- | --- |
 | `GET /js/env-config.js` | Public | Exposes only the public `VITE_FIREBASE_*` client configuration for legacy static assets. |
 | `POST /api/users` | Signed-in user | Create/update the caller's own profile. |
+| `PUT /api/users/:uid/profile` | Matching signed-in user | Update the caller's name, phone, and address; staff name/phone are synchronized to the roster. |
 | `GET /api/users/:uid` | Self or admin | Read one profile. |
+| `GET /api/users/:uid/profile-picture` | Self or admin | Read a stored account profile photo. |
+| `PUT /api/users/:uid/profile-picture` | Matching signed-in user | Add or replace the caller's profile photo. |
 | `GET /api/users` | Admin | List profiles. |
 | `PUT /api/users/:uid/role` | Admin | Change a user's application role. |
+| `POST /api/location/reverse` | Public, user initiated | Convert browser coordinates to a place name using OpenStreetMap Nominatim; requests are rate limited and cached. |
 | `GET /api/services` | Public | Read catalogue and base prices. |
 | `POST /api/services` | Admin | Create/update a service. |
 | `DELETE /api/services/:id` | Admin | Delete a service. |
@@ -188,6 +201,7 @@ All paths below are relative to the application origin. Protected endpoints requ
 | `POST /api/orders/:orderId/messages` | Signed-in user with order access | Send a message. |
 | `GET /api/riders` | Staff | List the roster; riders are restricted to their linked profile. |
 | `POST /api/riders` | Admin | Create/update a rider or front desk profile and provision/invite a login when needed. |
+| `GET /api/riders/:id/profile-picture` | Admin or matching staff account | Read the staff member's stored profile photo. |
 | `PUT /api/riders/:id/availability` | Rider | Set own availability to `active` or `inactive`. |
 | `POST /api/riders/:id/password-setup` | Admin | Send a Firebase password setup link. |
 | `DELETE /api/riders/:id` | Admin | Delete a staff profile from the roster. |
@@ -209,10 +223,10 @@ The standalone schema is [database/schema.sql](../database/schema.sql). Select/c
 
 | Table | Contents |
 | --- | --- |
-| `users` | Firebase UID (primary key), email, role, name, phone, address, creation timestamp. |
+| `users` | Firebase UID (primary key), email, role, name, phone, address, optional profile photo and MIME type, creation timestamp. |
 | `services` | Service ID (primary key), title, badge, description, icon, base price, JSON bullets, creation timestamp. |
-| `orders` | Order ID (primary key), category, pickup/drop-off, description, urgency, client contact, user ID, status, rider and vehicle details, GPS coordinates/update time, creation timestamp. |
-| `riders` | Staff ID (primary key), name, email, phone, vehicle/plate/color, availability status, staff type, Ghana Card number, creation timestamp. Both rider and front desk profiles are stored here. |
+| `orders` | Order ID (primary key), service category, optional pickup/drop-off route, JSON service-specific details, instructions, urgency, client contact, user ID, status, optional rider and vehicle details, GPS coordinates/update time, creation timestamp. |
+| `riders` | Staff ID (primary key), name, email, phone, vehicle/plate/color, availability status, staff type, Ghana Card number, optional profile photo and MIME type, creation timestamp. Both rider and front desk profiles are stored here. |
 | `staff_activity_logs` | Auto-increment activity ID, staff identifiers/contact/type, event and summary, optional order reference, start/end/duration, unique session ID, and heartbeat timestamp. |
 | `contact_messages` | Contact identity, request, location/category/date/contact preference, privacy consent, rating, publication/read status, timestamp. |
 | `chat_messages` | Message ID, order ID, body, sender identity/type, timestamp. Deleting an order cascades to its chat messages. |
@@ -222,7 +236,7 @@ Other than the chat-to-order foreign key, the current schema does not declare fo
 ### Startup schema and seed behavior
 
 - `CREATE TABLE IF NOT EXISTS` statements live in `database/schema.sql`.
-- `server.js` checks and adds selected columns for older installations, migrates some legacy rider profile data, fills missing audit heartbeat values, and creates staff activity indexes.
+- `server.js` checks and adds selected columns for older installations (including `orders.service_details`), migrates some legacy rider profile data, fills missing audit heartbeat values, and creates staff activity indexes.
 - If the services table is empty, the server seeds the default service catalogue.
 - If there are no admin-role rows, it inserts placeholder admin profile rows. This does **not** create Firebase Auth users; production administrator UIDs must correspond to real Firebase accounts.
 - Schema initialization does not import historical PostgreSQL rows. Data transfer from another database is a separate, unimplemented migration task.
@@ -289,9 +303,8 @@ Use the root project directory and a Node.js/npm installation compatible with th
 
 Other root scripts:
 
-- `npm run dev:client`: alias for `npm run dev`.
+- `npm test`: runs the service-workflow validation tests with Node's built-in test runner.
 - `npm run preview`: Vite static preview of the built frontend; it is not the Express API server.
-- There is no root `test` or `lint` script configured in `package.json`.
 
 The server begins its HTTP listener independently of asynchronous database initialization. Check server logs for MySQL connection/schema initialization errors before relying on database-backed screens.
 
@@ -322,6 +335,7 @@ Open `database/schema.sql` in MySQL Workbench or another MySQL client, select th
 - The API validates selected request bodies with Joi and checks Firebase bearer tokens and database roles.
 - General API rate limiting is configured at 100 requests per 15 minutes; sensitive endpoints, authentication attempts, contact submissions, and location updates use additional limits.
 - JSON and URL-encoded request bodies are limited to 10 MB.
+- Staff photos are restricted to JPEG, PNG, or WebP, capped at 1 MB after browser processing, and served only to admins or the staff account matching the profile email.
 - Staff setup uses Firebase password reset links. Passwords are not stored in MySQL.
 - SMTP notifications are escaped where user content is embedded in HTML.
 - Location sharing requires browser permission and should be used over HTTPS outside localhost.
@@ -329,19 +343,20 @@ Open `database/schema.sql` in MySQL Workbench or another MySQL client, select th
 
 ## 13. Testing and verification
 
-The root project has no automated test suite configured. Useful baseline checks are:
+Run the automated workflow tests and baseline checks with:
 
 ```powershell
+npm test
 node --check server.js
 npm run build
 ```
 
-These check server syntax and compile the client; they do not prove that Firebase, SMTP, Vercel, or a live MySQL deployment is configured correctly. Database integration must be tested against a disposable or designated MySQL database with valid credentials.
+The workflow tests cover service-specific required fields, route requirements, and location validation. The syntax check and build do not prove that Firebase, SMTP, Vercel, or a live MySQL deployment is configured correctly. Database integration must be tested against a disposable or designated MySQL database with valid credentials.
 
 ## 14. Known implementation boundaries
 
 - PostgreSQL data is not automatically transferred to MySQL. Plan and validate a separate data export/import before replacing a live database.
-- The booking UI may let a customer select files, but the current order API/schema does not persist uploaded file contents.
+- Booking requests currently do not support file uploads.
 - There is no payment provider or payment transaction table.
 - Admin deletion of a rider/staff row does not itself revoke the linked Firebase Auth account or remove its `users` row; handle account deprovisioning separately.
 - Admin profile seeds are not Firebase account credentials and should be reconciled with real Firebase UIDs.

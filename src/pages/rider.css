@@ -73,6 +73,16 @@
   color: var(--rider-blue);
 }
 
+.rider-avatar {
+  overflow: hidden;
+}
+
+.rider-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .rider-profile-copy,
 .rider-client-name,
 .rider-route-copy {

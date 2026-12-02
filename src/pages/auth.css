@@ -180,6 +180,42 @@
   background: #ffffff;
 }
 
+.auth-password-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.auth-form .auth-password-input-wrap .form-input {
+  padding-right: 2.7rem;
+}
+
+.auth-password-visibility {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.auth-password-visibility:hover {
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--text-main, #1e293b);
+}
+
+.auth-password-visibility:focus-visible {
+  outline: 2px solid var(--secondary, #0052ff);
+  outline-offset: 1px;
+}
+
 [data-theme="dark"] .form-input {
   background: #1e2a3a;
   color: #f1f5f9;
@@ -217,6 +253,37 @@
   opacity: 0.65;
   cursor: not-allowed;
   transform: none;
+}
+
+.auth-password-reset-link {
+  align-self: flex-end;
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--secondary, #0052ff);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-password-reset-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.auth-password-reset-link:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.auth-reset-message {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 0.75rem;
 }
 
 /* Error Message */

@@ -1,7 +1,33 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ClientTestimonials from '../components/ClientTestimonials';
 
+const heroSlides = [
+  '/images/hero/site-inspection-01.webp',
+  '/images/hero/property-management-01.webp',
+  '/images/hero/diaspora-support.webp',
+  '/images/hero/grocery-assistance.png'
+];
+
 export default function Home() {
+  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setHeroSlideIndex((currentIndex) => (currentIndex + 1) % heroSlides.length);
+    }, 5000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [heroSlideIndex]);
+
+  const showPreviousHeroSlide = () => {
+    setHeroSlideIndex((currentIndex) => (currentIndex - 1 + heroSlides.length) % heroSlides.length);
+  };
+
+  const showNextHeroSlide = () => {
+    setHeroSlideIndex((currentIndex) => (currentIndex + 1) % heroSlides.length);
+  };
+
   const coreServices = [
     {
       title: 'Personal Errands & Lifestyle Support',
@@ -61,8 +87,34 @@ export default function Home() {
   return (
     <>
       {/* Hero Section */}
-      <section className="hero">
+      <section className="hero" aria-label="Run My Errand featured images" aria-roledescription="carousel">
+        <div className="hero-slide-backgrounds" id="homepage-hero-slides" aria-hidden="true">
+          {heroSlides.map((image, index) => (
+            <div
+              key={image}
+              className={`hero-slide-background${index === heroSlideIndex ? ' is-active' : ''}`}
+              style={{
+                backgroundImage: `linear-gradient(90deg, rgba(7, 18, 30, 0.88) 0%, rgba(7, 18, 30, 0.68) 52%, rgba(7, 18, 30, 0.2) 100%), url("${image}")`
+              }}
+            />
+          ))}
+        </div>
         <div className="hero-bg-accent"></div>
+        <div className="hero-slide-controls" role="group" aria-label="Featured image controls">
+          <button type="button" onClick={showPreviousHeroSlide} aria-label="Previous hero image" aria-controls="homepage-hero-slides">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <span className="hero-slide-status" aria-live="polite">
+            Slide {heroSlideIndex + 1} of {heroSlides.length}
+          </span>
+          <button type="button" onClick={showNextHeroSlide} aria-label="Next hero image" aria-controls="homepage-hero-slides">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        </div>
         <div className="container hero-grid">
           <div className="hero-content">
             <h1 className="hero-headline">Your Trusted Partner in Getting Things Done.</h1>
@@ -93,31 +145,51 @@ export default function Home() {
             </div>
           </div>
           
+        </div>
+        <div className="hero-slide-indicators" role="group" aria-label="Choose a hero image">
+          {heroSlides.map((image, index) => (
+            <button
+              key={image}
+              type="button"
+              onClick={() => setHeroSlideIndex(index)}
+              className={index === heroSlideIndex ? 'is-active' : ''}
+              aria-label={`Show hero image ${index + 1} of ${heroSlides.length}`}
+              aria-pressed={index === heroSlideIndex}
+              aria-controls="homepage-hero-slides"
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="features rme-introduction">
+        <div className="container rme-introduction-grid">
+          <div className="section-header">
+            <span>About Run My Errand</span>
+            <h2>More Than Errands. We Make Things Happen.</h2>
+            <p>At Run My Errand, we understand that time, convenience and trust matter. Sometimes, important responsibilities require your attention even when your schedule, location or other commitments make it difficult to attend to them personally.</p>
+            <p>That is where we come in. RME provides practical assistance and coordinated support, helping clients get things done with greater convenience and confidence.</p>
+            <p>From personal errands and corporate support to property management and on-ground coordination, we are committed to making everyday responsibilities easier.</p>
+            <p>Our goal is to build a trusted, structured and scalable service company that connects people with reliable assistance wherever they are.</p>
+          </div>
           <div className="hero-visual">
             <div className="hero-circle-backdrop"></div>
-            
-            {/* Courier Illustration SVG */}
+
+            {/* Coordinated personal, business and property support illustration */}
             <svg className="hero-illustration" width="100%" height="100%" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg">
               <ellipse cx="250" cy="380" rx="200" ry="40" fill="url(#groundGrad)" />
               <circle cx="250" cy="200" r="160" fill="url(#circleGrad)" />
-              
-              <rect x="140" y="160" width="110" height="180" rx="8" fill="#0F2C59" />
-              <rect x="160" y="190" width="30" height="30" rx="4" fill="#0052FF" opacity="0.3" />
-              <rect x="200" y="190" width="30" height="30" rx="4" fill="#0052FF" opacity="0.3" />
-              <rect x="160" y="240" width="30" height="30" rx="4" fill="#0052FF" opacity="0.3" />
-              <rect x="200" y="240" width="30" height="30" rx="4" fill="#0052FF" opacity="0.3" />
-              <rect x="175" y="290" width="40" height="50" rx="2" fill="#00D7FF" />
-              
-              <circle cx="340" cy="280" r="45" fill="#0052FF" />
-              <path d="M315 255C315 240 330 235 345 235C360 235 365 245 365 255H315Z" fill="#0F2C59" />
-              <path d="M340 242H360L355 250H340V242Z" fill="#00D7FF" />
-              <rect x="280" y="260" width="45" height="55" rx="6" fill="#10B981" />
-              <line x1="280" y1="287" x2="325" y2="287" stroke="#ffffff" strokeWidth="2" />
-              <circle cx="310" cy="360" r="28" stroke="#0F2C59" strokeWidth="6" fill="none" />
-              <circle cx="390" cy="360" r="28" stroke="#0F2C59" strokeWidth="6" fill="none" />
-              <line x1="310" y1="360" x2="350" y2="300" stroke="#0F2C59" strokeWidth="8" strokeLinecap="round" />
-              <line x1="390" y1="360" x2="350" y2="300" stroke="#0F2C59" strokeWidth="8" strokeLinecap="round" />
-              
+              <rect x="105" y="178" width="126" height="154" rx="10" fill="#0F2C59" />
+              <rect x="120" y="194" width="96" height="122" rx="5" fill="#ffffff" />
+              <path d="m137 222 7 7 13-15M166 222h34M137 252l7 7 13-15M166 252h34M137 282l7 7 13-15M166 282h34" stroke="#0052FF" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="m269 215 54-45 54 45v99h-108v-99Z" fill="#0F2C59" />
+              <path d="M284 226h78v78h-78z" fill="#ffffff" />
+              <path d="M313 270v34h25v-34a12.5 12.5 0 0 0-25 0Z" fill="#0052FF" />
+              <rect x="292" y="237" width="18" height="18" rx="3" fill="#0052FF" opacity="0.22" />
+              <rect x="337" y="237" width="18" height="18" rx="3" fill="#0052FF" opacity="0.22" />
+              <circle cx="248" cy="310" r="42" fill="#0052FF" />
+              <circle cx="248" cy="281" r="15" fill="#ffffff" />
+              <path d="M220 324c2-17 13-26 28-26s26 9 28 26" stroke="#ffffff" strokeWidth="8" strokeLinecap="round" />
+
               <defs>
                 <radialGradient id="groundGrad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" transform="translate(250 380) rotate(90) scale(40 200)">
                   <stop stopColor="#0052FF" stopOpacity="0.15" />
@@ -130,19 +202,16 @@ export default function Home() {
               </defs>
             </svg>
 
-            {/* Floating Widgets */}
             <div className="floating-card floating-card-1 glass">
               <div className="floating-icon">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="1" y="3" width="15" height="13" rx="2" ry="2"></rect>
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
-                  <circle cx="5.5" cy="18.5" r="2.5"></circle>
-                  <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                  <rect x="5" y="4" width="14" height="17" rx="2"></rect>
+                  <path d="M9 4.5h6M8 10h8M8 14h8M8 18h5"></path>
                 </svg>
               </div>
               <div className="floating-info">
-                <span>Personal Errands</span>
-                <span>Shopping, pickup and delivery</span>
+                <span>Personal Assistance</span>
+                <span>Everyday tasks and lifestyle support</span>
               </div>
             </div>
 

@@ -7,7 +7,7 @@ export default function Privacy() {
         <div className="container">
           <span className="policy-badge">Privacy &amp; data</span>
           <h1>Privacy Policy</h1>
-          <p>Last updated: November 2026 &nbsp;|&nbsp; Effective: May 2026</p>
+          <p>Last updated: December 2026 &nbsp;|&nbsp; Effective: May 2026</p>
         </div>
       </header>
 
@@ -42,8 +42,8 @@ export default function Privacy() {
             <li><strong>Identity Information:</strong> Full name, email address, phone number, and, for staff, Ghana Card number.</li>
             <li><strong>Booking Details:</strong> Service type, pickup/delivery addresses, preferred date and time, special instructions.</li>
             <li><strong>Communication Data:</strong> Messages you send via our contact form, WhatsApp, or email.</li>
-            <li><strong>Technical Data:</strong> IP address, browser type, device type, pages visited, and time spent on the site (via analytics tools).</li>
-            <li><strong>Payment Information:</strong> We do not store card details. Payments are processed through secure third-party providers.</li>
+            <li><strong>Technical Data:</strong> Our hosting and API services may process IP address, browser and request metadata to deliver, secure and troubleshoot the website. Analytics tools are not currently configured in the app.</li>
+            <li><strong>Payment Information:</strong> This website does not currently collect or process payment card details. Do not send payment credentials through website forms or messages; any payment arrangements are confirmed separately.</li>
           </ul>
         </div>
 
@@ -71,7 +71,7 @@ export default function Privacy() {
           <p>We only share your information in the following limited circumstances:</p>
           <ul>
             <li><strong>Our Errand Agents:</strong> Field agents receive only the minimum data needed to complete your errand (e.g., pickup address, contact number).</li>
-            <li><strong>Service Providers:</strong> Trusted third-party tools we use to operate our website (e.g., hosting, email delivery, analytics). These parties are bound by confidentiality obligations.</li>
+            <li><strong>Service Providers:</strong> Providers needed to operate the service, including hosting, email delivery, Firebase Authentication and, when you request a place-name lookup, OpenStreetMap-based geocoding.</li>
             <li><strong>Legal Requirements:</strong> Where required by Ghanaian law, court order, or regulatory authority.</li>
             <li><strong>Business Transfers:</strong> In the event of a merger or acquisition, your data may be transferred as part of the business assets, with prior notice.</li>
           </ul>
@@ -101,12 +101,12 @@ export default function Privacy() {
 
         <div className="policy-section">
           <h2 id="privacy-cookies">6. Cookies & Tracking</h2>
-          <p>Our website may use cookies and similar technologies to enhance your browsing experience and collect usage statistics. These include:</p>
+          <p>The app does not currently configure analytics cookies. Browser storage may be used for Firebase sign-in state and, when demo mode is enabled, local demo data.</p>
           <ul>
-            <li><strong>Essential Cookies:</strong> Required for the website to function properly (e.g., theme preference).</li>
-            <li><strong>Analytics Cookies:</strong> Help us understand how visitors interact with our site (e.g., page views, session duration).</li>
+            <li><strong>Authentication storage:</strong> Maintains your Firebase sign-in session.</li>
+            <li><strong>Demo-mode storage:</strong> Holds sample records in your browser when demo mode is enabled; this data is not saved to the production database.</li>
           </ul>
-          <p style={{ marginTop: '0.75rem' }}>You can control cookie settings through your browser settings at any time. Disabling certain cookies may affect site functionality.</p>
+          <p style={{ marginTop: '0.75rem' }}>You can clear or restrict browser storage through your browser settings. Doing so may sign you out or remove demo-mode data.</p>
         </div>
 
         <hr className="policy-divider" />

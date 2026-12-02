@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   getServices, 
@@ -8,6 +8,7 @@ import {
   updateContactStatus, 
   deleteContactMessage, 
   getRiders,
+  getRiderProfilePicture,
   saveRider,
   sendStaffPasswordSetupLink,
   deleteRider,
@@ -22,10 +23,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import DeliveryMap from '../components/DeliveryMap';
 import PortalLogo from '../components/PortalLogo';
 import MobileSidebarControls from '../components/MobileSidebarControls';
+import RoleNavIcon from '../components/RoleNavIcon';
+import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import RiderAssignmentForm from '../components/RiderAssignmentForm';
+import AccountSettings from '../components/AccountSettings';
 import { auth } from '../firebaseConfig';
 import { isDemoMode as isDemo } from '../lib/runtimeMode';
+import { createProfilePictureDataUrl } from '../lib/profilePicture';
+import { getServiceWorkflow, requiresDeliveryRoute } from '../lib/serviceWorkflows';
+import '../components/service-request-fields.css';
 import './admin.css';
+
+const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation)
+  && (!order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails));
 
 /* ── Lucide-style inline SVG icons ─────────────────── */
 const Icon = ({ name, size = 18 }) => {
@@ -168,6 +178,12 @@ const Icon = ({ name, size = 18 }) => {
         <circle cx="12" cy="12" r="4" />
         <circle cx="12" cy="12" r="1" />
       </svg>
+    ),
+    Settings: (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9z" />
+      </svg>
     )
   };
   return icons[name] || <svg width={size} height={size} viewBox="0 0 24 24" />;
@@ -270,13 +286,13 @@ function OrdersTab({ triggerToast }) {
     if (!selectedOrder) return;
     setSaving(true);
     try {
-      const riderData = {
+      const riderData = hasDeliveryRoute(selectedOrder) ? {
         riderName: modalRider.trim() || null,
         riderPhone: modalRiderPhone.trim() || null,
         riderVehicleType: modalRiderVehicle.trim() || null,
         riderPlate: modalRiderPlate.trim() || null,
         riderColor: modalRiderColor.trim() || null,
-      };
+      } : {};
 
       await updateOrder(selectedOrder.id, {
         status: modalStatus,
@@ -405,8 +421,8 @@ function OrdersTab({ triggerToast }) {
                 <th>Order ID</th>
                 <th>Client</th>
                 <th>Category</th>
-                <th>Route (Pickup → Dropoff)</th>
-                <th>Assigned Courier</th>
+                <th>Route / Service location</th>
+                <th>Assigned team</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -444,8 +460,18 @@ function OrdersTab({ triggerToast }) {
                     </td>
                     <td>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-main)', maxWidth: '240px' }}>
-                        <div><Icon name="MapPin" size={13} /> {order.pickupLocation}</div>
-                        <div style={{ marginTop: '0.2rem' }}><Icon name="Target" size={13} /> {order.dropoffLocation}</div>
+                        {hasDeliveryRoute(order) ? (
+                          <>
+                            <div><Icon name="MapPin" size={13} /> {order.pickupLocation}</div>
+                            <div style={{ marginTop: '0.2rem' }}><Icon name="Target" size={13} /> {order.dropoffLocation}</div>
+                          </>
+                        ) : (
+                          <div>
+                            {order.serviceDetails?.serviceLocation
+                              || getServiceWorkflow(order.category).locationLabel
+                              || 'Coordinated service'}
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -487,8 +513,29 @@ function OrdersTab({ triggerToast }) {
 
           <div style={{ flex: 1, padding: '2rem 2.5rem', borderRight: '1px solid var(--border-color)', overflowY: 'auto' }}>
             <button className="admin-modal-close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
-            <h2>Manage Order & Dispatch</h2>
+            <h2>Manage Service Request</h2>
             <p className="modal-subtitle">ID: {selectedOrder?.id} &bull; Client: {selectedOrder?.clientName}</p>
+
+            {selectedOrder && (
+              <div className="service-request-overview" style={{ marginBottom: '1.25rem' }}>
+                <span className="service-request-kicker">REQUEST DETAILS</span>
+                <h3>{getServiceWorkflow(selectedOrder.category).title}</h3>
+                <p>{selectedOrder.description}</p>
+                {getServiceWorkflow(selectedOrder.category).fields
+                  .filter(field => selectedOrder.serviceDetails?.[field.name])
+                  .map(field => (
+                    <p key={field.name}>
+                      <strong>{field.label}:</strong> {selectedOrder.serviceDetails[field.name]}
+                    </p>
+                  ))}
+                {selectedOrder.serviceDetails?.serviceLocation && (
+                  <p>
+                    <strong>{getServiceWorkflow(selectedOrder.category).locationLabel || 'Service location'}:</strong>{' '}
+                    {selectedOrder.serviceDetails.serviceLocation}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="form-group">
               <label className="form-label">Order Status</label>
@@ -498,75 +545,82 @@ function OrdersTab({ triggerToast }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Pending Assignment"><span className="admin-select-option"><i className="admin-select-dot pending" />Pending Assignment</span></SelectItem>
-                  <SelectItem value="Order Ready"><span className="admin-select-option"><i className="admin-select-dot ready" />Order Ready</span></SelectItem>
-                  <SelectItem value="Out for Delivery"><span className="admin-select-option"><i className="admin-select-dot transit" />Out for Delivery</span></SelectItem>
+                  <SelectItem value="Assigned"><span className="admin-select-option"><i className="admin-select-dot ready" />{selectedOrder && hasDeliveryRoute(selectedOrder) ? 'Assigned' : 'Coordinator Assigned'}</span></SelectItem>
+                  {selectedOrder && hasDeliveryRoute(selectedOrder) && (
+                    <>
+                      <SelectItem value="Order Ready"><span className="admin-select-option"><i className="admin-select-dot ready" />Order Ready</span></SelectItem>
+                      <SelectItem value="Out for Delivery"><span className="admin-select-option"><i className="admin-select-dot transit" />Out for Delivery</span></SelectItem>
+                    </>
+                  )}
                   <SelectItem value="Completed"><span className="admin-select-option"><i className="admin-select-dot completed" />Completed</span></SelectItem>
                   <SelectItem value="Rejected"><span className="admin-select-option"><i className="admin-select-dot rejected" />Rejected</span></SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            {/* Courier Assignment Section */}
-            <div style={{ background: 'var(--bg-light)', borderRadius: 'var(--radius-sm)', padding: '1.25rem', marginTop: '1.25rem', border: '1px solid var(--border-color)' }}>
-              <p style={{ fontSize: '0.85rem', color: 'var(--primary)', marginBottom: '1rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Courier & Vehicle Assignment
-              </p>
+            {/* Courier assignment is reserved for requests with an actual transport route. */}
+            {selectedOrder && hasDeliveryRoute(selectedOrder) && (
+              <div style={{ background: 'var(--bg-light)', borderRadius: 'var(--radius-sm)', padding: '1.25rem', marginTop: '1.25rem', border: '1px solid var(--border-color)' }}>
+                <p style={{ fontSize: '0.85rem', color: 'var(--primary)', marginBottom: '1rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Courier & Vehicle Assignment
+                </p>
 
-              <div className="form-group" style={{ marginBottom: '1rem' }}>
-                <label className="form-label">Quick Assign from Registered Team</label>
-                <Select value={modalRider || 'manual'} onValueChange={v => v !== 'manual' && handleSelectCourierPreset(v)}>
-                  <SelectTrigger className="form-select">
-                    <SelectValue placeholder="Choose an employee..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="manual">-- Select Employee --</SelectItem>
-                    {riders.filter(r => r.staffType !== 'employee' && r.status === 'active').map(r => (
-                      <SelectItem key={r.id} value={r.name}>
-                        {r.name} &mdash; {r.vehicleType} ({r.plate || 'No plate'})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: '1rem' }}>
-                <label className="form-label">Courier Name</label>
-                <input className="form-input" placeholder="e.g. Kofi Mensah" value={modalRider} onChange={e => setModalRider(e.target.value)} />
-              </div>
-
-              <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label className="form-label">Phone</label>
-                  <input className="form-input" placeholder="e.g. 0244000000" value={modalRiderPhone} onChange={e => setModalRiderPhone(e.target.value)} />
-                </div>
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label className="form-label">Vehicle Type</label>
-                  <Select value={modalRiderVehicle || 'none'} onValueChange={v => setModalRiderVehicle(v === 'none' ? '' : v)}>
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="form-label">Quick Assign from Registered Team</label>
+                  <Select value={modalRider || 'manual'} onValueChange={v => v !== 'manual' && handleSelectCourierPreset(v)}>
                     <SelectTrigger className="form-select">
-                      <SelectValue placeholder="Select…" />
+                      <SelectValue placeholder="Choose an employee..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Select…</SelectItem>
-                      <SelectItem value="Motorcycle">Motorcycle</SelectItem>
-                      <SelectItem value="Car">Car</SelectItem>
-                      <SelectItem value="Van">Van</SelectItem>
-                      <SelectItem value="Tricycle">Tricycle</SelectItem>
+                      <SelectItem value="manual">-- Select Employee --</SelectItem>
+                      {riders.filter(r => r.staffType !== 'employee' && r.status === 'active').map(r => (
+                        <SelectItem key={r.id} value={r.name}>
+                          {r.name} &mdash; {r.vehicleType} ({r.plate || 'No plate'})
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
-              </div>
 
-              <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label className="form-label">Plate Number</label>
-                  <input className="form-input" placeholder="e.g. GW-4521-23" value={modalRiderPlate} onChange={e => setModalRiderPlate(e.target.value)} />
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="form-label">Courier Name</label>
+                  <input className="form-input" placeholder="e.g. Kofi Mensah" value={modalRider} onChange={e => setModalRider(e.target.value)} />
                 </div>
-                <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                  <label className="form-label">Vehicle Color</label>
-                  <input className="form-input" placeholder="e.g. Black" value={modalRiderColor} onChange={e => setModalRiderColor(e.target.value)} />
+
+                <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                  <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+                    <label className="form-label">Phone</label>
+                    <input className="form-input" placeholder="e.g. 0244000000" value={modalRiderPhone} onChange={e => setModalRiderPhone(e.target.value)} />
+                  </div>
+                  <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+                    <label className="form-label">Vehicle Type</label>
+                    <Select value={modalRiderVehicle || 'none'} onValueChange={v => setModalRiderVehicle(v === 'none' ? '' : v)}>
+                      <SelectTrigger className="form-select">
+                        <SelectValue placeholder="Select…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Select…</SelectItem>
+                        <SelectItem value="Motorcycle">Motorcycle</SelectItem>
+                        <SelectItem value="Car">Car</SelectItem>
+                        <SelectItem value="Van">Van</SelectItem>
+                        <SelectItem value="Tricycle">Tricycle</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
+                  <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+                    <label className="form-label">Plate Number</label>
+                    <input className="form-input" placeholder="e.g. GW-4521-23" value={modalRiderPlate} onChange={e => setModalRiderPlate(e.target.value)} />
+                  </div>
+                  <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+                    <label className="form-label">Vehicle Color</label>
+                    <input className="form-input" placeholder="e.g. Black" value={modalRiderColor} onChange={e => setModalRiderColor(e.target.value)} />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.25rem' }}>
               <button className="btn btn-primary" style={{ flex: 1 }} onClick={saveOrder} disabled={saving}>
@@ -579,7 +633,18 @@ function OrdersTab({ triggerToast }) {
           </div>
 
           <div style={{ flex: 1, minWidth: 0, display: 'flex', padding: '1rem', background: 'var(--bg-main)' }}>
-            {selectedOrder && <DeliveryMap order={selectedOrder} />}
+            {selectedOrder && hasDeliveryRoute(selectedOrder) ? (
+              <DeliveryMap order={selectedOrder} />
+            ) : (
+              <div className="service-request-overview" style={{ alignSelf: 'stretch', flex: 1 }}>
+                <span className="service-request-kicker">COORDINATION WORKFLOW</span>
+                <h3>{selectedOrder ? getServiceWorkflow(selectedOrder.category).title : 'Service request'}</h3>
+                <p>Review the request scope, confirm responsibilities and costs with the client, then coordinate the approved work and share an update.</p>
+                {selectedOrder && getServiceWorkflow(selectedOrder.category).steps.map((step, index) => (
+                  <p key={step}><strong>{index + 1}.</strong> {step}</p>
+                ))}
+              </div>
+            )}
           </div>
 
         </div>
@@ -603,7 +668,9 @@ function TrackingTab() {
   const refreshOrders = useCallback(async () => {
     try {
       const allOrders = await getOrders();
-      setOrders(allOrders.filter(order => order.status !== 'Completed' && order.status !== 'Rejected'));
+      setOrders(allOrders.filter(order =>
+        hasDeliveryRoute(order) && order.status !== 'Completed' && order.status !== 'Rejected'
+      ));
       setError('');
     } catch (loadError) {
       console.error('Unable to load active delivery routes:', loadError);
@@ -722,13 +789,14 @@ function DispatchTab({ triggerToast }) {
     }
   };
 
-  const dispatchQueue = orders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status));
+  const dispatchOrders = orders.filter(hasDeliveryRoute);
+  const dispatchQueue = dispatchOrders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status));
 
   return (
     <div className="admin-dispatch">
       {error && <div className="admin-load-error" role="alert">{error}<button className="btn btn-secondary btn-sm" onClick={loadDispatchData}>Retry</button></div>}
       <RiderAssignmentForm
-        orders={orders}
+        orders={dispatchOrders}
         riders={riders}
         onAssign={assignRider}
         saving={saving}
@@ -1010,6 +1078,15 @@ function EmployeesTab({ triggerToast }) {
   const [confirmDeleteStaff, setConfirmDeleteStaff] = useState(null);
   const [savingStaff, setSavingStaff] = useState(false);
   const [sendingPasswordSetup, setSendingPasswordSetup] = useState(false);
+  const [processingProfilePicture, setProcessingProfilePicture] = useState(false);
+  const [existingProfilePicture, setExistingProfilePicture] = useState('');
+  const [profilePictureSource, setProfilePictureSource] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraLoading, setCameraLoading] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const cameraVideoRef = useRef(null);
+  const cameraStreamRef = useRef(null);
+  const uploadPictureInputRef = useRef(null);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -1019,7 +1096,8 @@ function EmployeesTab({ triggerToast }) {
     vehicleType: 'Motorcycle',
     plate: '',
     color: '',
-    status: 'active'
+    status: 'active',
+    profilePicture: ''
   });
 
   const loadRiders = useCallback(async () => {
@@ -1036,9 +1114,87 @@ function EmployeesTab({ triggerToast }) {
 
   useEffect(() => { loadRiders(); }, [loadRiders]);
 
+  useEffect(() => {
+    if (!modalOpen || !editingRider?.hasProfilePicture) {
+      setExistingProfilePicture('');
+      return undefined;
+    }
+
+    let active = true;
+    let imageUrl = '';
+    getRiderProfilePicture(editingRider.id).then(url => {
+      imageUrl = url || '';
+      if (active) {
+        setExistingProfilePicture(imageUrl);
+      } else if (imageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imageUrl);
+      }
+    }).catch(error => {
+      console.error('Unable to load staff profile picture:', error);
+      if (active) setExistingProfilePicture('');
+    });
+
+    return () => {
+      active = false;
+      if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl);
+    };
+  }, [modalOpen, editingRider?.id, editingRider?.hasProfilePicture]);
+
+  useEffect(() => {
+    if (!cameraOpen) return undefined;
+
+    let cancelled = false;
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera access is unavailable. Use a supported browser over HTTPS or localhost.');
+        setCameraLoading(false);
+        return;
+      }
+
+      setCameraLoading(true);
+      setCameraError('');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false
+        });
+        if (cancelled) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+
+        cameraStreamRef.current = stream;
+        cameraVideoRef.current.srcObject = stream;
+        await cameraVideoRef.current.play();
+      } catch (error) {
+        cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+        cameraStreamRef.current = null;
+        if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
+        if (!cancelled) {
+          console.error('Unable to access the device camera:', error);
+          setCameraError(error.name === 'NotAllowedError'
+            ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
+            : error.name === 'NotFoundError'
+              ? 'No camera was found on this device.'
+              : 'Unable to start the camera. Check that it is connected and not being used by another app.');
+        }
+      } finally {
+        if (!cancelled) setCameraLoading(false);
+      }
+    };
+
+    startCamera();
+    return () => {
+      cancelled = true;
+      cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+      cameraStreamRef.current = null;
+      if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
+    };
+  }, [cameraOpen]);
+
   const openAddModal = () => {
     setEditingRider(null);
-    setForm({ name: '', email: '', phone: '', ghanaCardNumber: '', staffType: 'rider', vehicleType: 'Motorcycle', plate: '', color: '', status: 'active' });
+    setForm({ name: '', email: '', phone: '', ghanaCardNumber: '', staffType: 'rider', vehicleType: 'Motorcycle', plate: '', color: '', status: 'active', profilePicture: '' });
     setModalOpen(true);
   };
 
@@ -1053,12 +1209,74 @@ function EmployeesTab({ triggerToast }) {
       vehicleType: r.vehicleType || 'Motorcycle',
       plate: r.plate || '',
       color: r.color || '',
-      status: r.status || 'active'
+      status: r.status || 'active',
+      profilePicture: ''
     });
     setModalOpen(true);
   };
 
+  const handleProfilePictureChange = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setProcessingProfilePicture(true);
+    try {
+      const profilePicture = await createProfilePictureDataUrl(file);
+      setForm(current => ({ ...current, profilePicture }));
+    } catch (error) {
+      triggerToast(error.message || 'Unable to process the profile picture.', 'danger');
+    } finally {
+      event.target.value = '';
+      setProcessingProfilePicture(false);
+    }
+  };
+
+  const handleProfilePictureSourceChange = event => {
+    const source = event.target.value;
+    setProfilePictureSource('');
+    setCameraError('');
+    if (source === 'camera') {
+      setCameraOpen(true);
+    } else if (source === 'upload') {
+      setCameraOpen(false);
+      uploadPictureInputRef.current?.click();
+    }
+  };
+
+  const handleCaptureProfilePicture = () => {
+    const video = cameraVideoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      setCameraError('The camera is not ready yet. Please wait a moment and try again.');
+      return;
+    }
+
+    const scale = Math.min(1, 512 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) {
+      setCameraError('Unable to capture a photo from the camera.');
+      return;
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const profilePicture = canvas.toDataURL('image/jpeg', 0.75);
+    if (profilePicture.length > 1_400_000) {
+      setCameraError('The captured photo is too large. Move closer and try again.');
+      return;
+    }
+
+    setForm(current => ({ ...current, profilePicture }));
+    setCameraOpen(false);
+  };
+
+  const closeStaffModal = () => {
+    setCameraOpen(false);
+    setModalOpen(false);
+  };
+
   const handleSave = async () => {
+    if (processingProfilePicture) return;
     if (!form.name.trim() || !form.email.trim() || !form.phone.trim()) {
       triggerToast(`${form.staffType === 'employee' ? 'Front desk employee' : 'Rider'} name, email and phone are required.`, 'danger');
       return;
@@ -1080,7 +1298,7 @@ function EmployeesTab({ triggerToast }) {
       } else {
         triggerToast('Staff profile saved, but no password setup email was sent.', 'danger');
       }
-      setModalOpen(false);
+      closeStaffModal();
       await loadRiders();
     } catch (error) {
       console.error('Unable to save staff profile:', error);
@@ -1113,7 +1331,7 @@ function EmployeesTab({ triggerToast }) {
     try {
       await deleteRider(confirmDeleteStaff.id);
       setConfirmDeleteStaff(null);
-      setModalOpen(false);
+      closeStaffModal();
       setEditingRider(null);
       triggerToast('Staff profile deleted from the roster.', 'info');
       await loadRiders();
@@ -1272,9 +1490,9 @@ function EmployeesTab({ triggerToast }) {
       </div>
 
       {/* Add / Edit Employee Modal */}
-      <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={() => setModalOpen(false)}>
+      <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={closeStaffModal}>
         <div className="admin-modal staff-form-modal" style={{ maxWidth: 560 }} onClick={e => e.stopPropagation()}>
-          <button className="admin-modal-close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
+          <button className="admin-modal-close" onClick={closeStaffModal}><Icon name="X" size={16} /></button>
           <h2>
             {editingRider
               ? `Edit ${form.staffType === 'employee' ? 'Front Desk Employee' : 'Rider'} Profile`
@@ -1338,6 +1556,73 @@ function EmployeesTab({ triggerToast }) {
               value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
             />
+          </div>
+
+          <div className="form-group staff-profile-picture-field">
+            <label className="form-label" htmlFor="staff-profile-picture">Profile Picture (optional)</label>
+            <div className="staff-profile-picture-preview">
+              {form.profilePicture || existingProfilePicture
+                ? <img src={form.profilePicture || existingProfilePicture} alt="Staff profile preview" />
+                : <span>No profile picture selected</span>}
+            </div>
+            <input
+              ref={uploadPictureInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleProfilePictureChange}
+              disabled={processingProfilePicture}
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <select
+              className="form-select"
+              id="staff-profile-picture"
+              value={profilePictureSource}
+              onChange={handleProfilePictureSourceChange}
+              disabled={processingProfilePicture}
+              aria-describedby="staff-profile-picture-hint"
+            >
+              <option value="">Choose photo source</option>
+              <option value="camera">Take a picture</option>
+              <option value="upload">Upload from device</option>
+            </select>
+            <small id="staff-profile-picture-hint" className="staff-sensitive-field-hint">
+              {processingProfilePicture
+                ? 'Processing profile photo…'
+                : 'Choose how to add a photo. Leave this empty to keep the current photo.'}
+            </small>
+            {cameraOpen && (
+              <div className="staff-camera-panel">
+                <video
+                  ref={cameraVideoRef}
+                  className="staff-camera-preview"
+                  autoPlay
+                  playsInline
+                  muted
+                  aria-label="Live camera preview"
+                />
+                {cameraLoading && <span className="staff-camera-status">Starting camera…</span>}
+                {cameraError && <span className="staff-camera-error" role="alert">{cameraError}</span>}
+                <div className="staff-camera-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleCaptureProfilePicture}
+                    disabled={cameraLoading || Boolean(cameraError)}
+                  >
+                    Take photo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setCameraOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="form-row">
@@ -1451,8 +1736,15 @@ function EmployeesTab({ triggerToast }) {
                 <Icon name="Trash" size={14} /> Delete
               </button>
             )}
-            <button type="button" className="btn btn-primary staff-form-submit" onClick={handleSave} disabled={savingStaff}>
-              {savingStaff
+            <button
+              type="button"
+              className="btn btn-primary staff-form-submit"
+              onClick={handleSave}
+              disabled={savingStaff || processingProfilePicture}
+            >
+              {processingProfilePicture
+                ? 'Processing photo…'
+                : savingStaff
                 ? isDemo || editingRider ? 'Saving…' : 'Creating login…'
                 : editingRider
                   ? `Update ${form.staffType === 'employee' ? 'Front Desk Employee' : 'Rider'}`
@@ -2181,6 +2473,7 @@ export default function Admin() {
     permission: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   const triggerToast = (message, type = 'success') => {
@@ -2273,6 +2566,7 @@ export default function Admin() {
     { id: 'activity', label: 'Staff Activity Log', icon: 'FileText' },
     { id: 'users', label: 'Clients & Users', icon: 'Users' },
     { id: 'contact', label: 'Contact', icon: 'Mail', badge: contactBadge },
+    { id: 'settings', label: 'Settings', icon: 'Settings' },
   ];
 
   useEffect(() => {
@@ -2295,7 +2589,12 @@ export default function Admin() {
       />
 
       {/* Sidebar */}
-      <aside id="admin-dashboard-sidebar" className={`admin-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+      <aside id="admin-dashboard-sidebar" className={`admin-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''} ${sidebarCollapsed ? 'portal-sidebar-collapsed' : ''}`}>
+        <SidebarCollapseButton
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed(value => !value)}
+          sidebarId="admin-dashboard-sidebar"
+        />
         <div className="admin-sidebar-brand">
           <PortalLogo />
           <p>Operations</p>
@@ -2305,10 +2604,12 @@ export default function Admin() {
             <li key={tab.id} className="admin-nav-item">
               <button
                 className={`admin-nav-btn ${activeTab === tab.id ? 'active' : ''}`}
+                aria-label={tab.label}
+                title={sidebarCollapsed ? tab.label : undefined}
                 onClick={() => { setActiveTab(tab.id); closeMobileMenu(); }}
               >
-                <Icon name={tab.icon} size={17} />
-                {tab.label}
+                <RoleNavIcon name={tab.icon} size={17} />
+                <span>{tab.label}</span>
                 {tab.badge > 0 && <span className="admin-nav-badge">{tab.badge}</span>}
               </button>
             </li>
@@ -2317,16 +2618,15 @@ export default function Admin() {
 
         {/* Workspace actions */}
         <div className="admin-workspace-actions">
-          <Link to="/" className="btn btn-secondary btn-sm admin-workspace-action" onClick={closeMobileMenu}>
-            <Icon name="ExternalLink" size={14} /> View Public Site
+          <Link to="/" className="btn btn-secondary btn-sm admin-workspace-action" onClick={closeMobileMenu} aria-label="View Public Site" title="View Public Site">
+            <Icon name="ExternalLink" size={14} /><span>View Public Site</span>
           </Link>
-          <button type="button" className="btn btn-secondary btn-sm admin-workspace-action" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
-            Share Your Experience
+          <button type="button" className="btn btn-secondary btn-sm admin-workspace-action" aria-label="Share Your Experience" title="Share Your Experience" onClick={() => { openExperienceModal(); closeMobileMenu(); }}>
+            <RoleNavIcon name="Star" size={15} /><span>Share Your Experience</span>
           </button>
-          <Link to="/logout" className="btn btn-secondary btn-sm admin-workspace-action" onClick={closeMobileMenu}>
+          <Link to="/logout" className="btn btn-secondary btn-sm admin-workspace-action" aria-label="Log Out" title="Log Out" onClick={closeMobileMenu}>
             <Icon name="LogOut" size={13} />
-            <span className="admin-logout-label-desktop">Log Out</span>
-            <span className="admin-logout-label-mobile">Sign Out</span>
+            <span><span className="admin-logout-label-desktop">Log Out</span><span className="admin-logout-label-mobile">Sign Out</span></span>
           </Link>
         </div>
       </aside>
@@ -2345,6 +2645,7 @@ export default function Admin() {
               {activeTab === 'activity' && 'Staff Activity & Audit Log'}
               {activeTab === 'users' && 'Clients & System Users'}
               {activeTab === 'contact' && 'Contact Inquiries'}
+              {activeTab === 'settings' && 'Account Settings'}
             </h1>
             <p>
               {activeTab === 'overview' && 'A live summary of incoming errands, dispatch activity and delivery progress.'}
@@ -2356,6 +2657,7 @@ export default function Admin() {
               {activeTab === 'activity' && 'Review staff sign-in times, duty changes, dispatch work and delivery durations.'}
               {activeTab === 'users' && 'Review registered accounts and update access where needed.'}
               {activeTab === 'contact' && 'Respond to client enquiries and track follow-up.'}
+              {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
           </div>
         </div>
@@ -2369,6 +2671,7 @@ export default function Admin() {
         {activeTab === 'activity' && <AuditLogTab />}
         {activeTab === 'users' && <UsersTab triggerToast={triggerToast} />}
         {activeTab === 'contact' && <ContactTab triggerToast={triggerToast} setBadgeCount={setContactBadge} />}
+        {activeTab === 'settings' && <AccountSettings variant="admin" />}
       </main>
 
       {experienceOpen && (

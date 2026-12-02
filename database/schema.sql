@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(255),
   phone VARCHAR(100),
   address TEXT,
+  profile_picture MEDIUMBLOB,
+  profile_picture_mime VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS orders (
   category VARCHAR(255) NOT NULL,
   pickup_location TEXT,
   dropoff_location TEXT,
+  service_details JSON,
   description TEXT,
   urgency VARCHAR(100),
   client_name VARCHAR(255),
@@ -82,6 +85,8 @@ CREATE TABLE IF NOT EXISTS riders (
   status VARCHAR(100) DEFAULT 'active',
   staff_type VARCHAR(50) DEFAULT 'rider',
   ghana_card_number VARCHAR(20),
+  profile_picture MEDIUMBLOB,
+  profile_picture_mime VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 

@@ -1,0 +1,42 @@
+type User @table {
+  fullName: String!
+  phoneNumber: String!
+  role: String!
+  createdAt: Timestamp!
+  profileImageUrl: String
+}
+
+type Errand @table {
+  description: String!
+  pickupLocation: String!
+  dropoffLocation: String!
+  status: String!
+  createdAt: Timestamp!
+  customer: User
+  assignedRider: User
+  assignedStaff: User
+  totalCost: Float
+}
+
+type Assignment @table {
+  errand: Errand!
+  rider: User!
+  staff: User!
+  assignedAt: Timestamp!
+  notes: String
+}
+
+type Location @table {
+  addressLabel: String!
+  lat: Float!
+  lng: Float!
+  landmarkDescription: String
+  user: User!
+}
+
+type Transaction @table {
+  errand: Errand!
+  amount: Float!
+  paymentStatus: String!
+  paymentMethod: String
+}

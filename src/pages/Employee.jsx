@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin } from 'lucide-react';
+import { MapPin, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getOrders, getRiders, updateOrder } from '../lib/dbHelper';
+import { getOrders, getRiders, getRiderProfilePicture, updateOrder } from '../lib/dbHelper';
 import DeliveryMap from '../components/DeliveryMap';
+import AccountSettings from '../components/AccountSettings';
 import MobileSidebarControls from '../components/MobileSidebarControls';
+import RoleNavIcon from '../components/RoleNavIcon';
+import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import PortalLogo from '../components/PortalLogo';
 import RiderAssignmentForm from '../components/RiderAssignmentForm';
+import { getServiceWorkflow, requiresDeliveryRoute } from '../lib/serviceWorkflows';
 import './employee.css';
 
 const shortOrderId = id => String(id || '').replace(/^order-/i, '').slice(0, 8);
+const hasDeliveryRoute = order => Boolean(order?.pickupLocation && order?.dropoffLocation)
+  && (!order.serviceDetails || requiresDeliveryRoute(order.category, order.serviceDetails));
 
 export default function Employee() {
   const { userData, currentUser } = useAuth();
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [riders, setRiders] = useState([]);
+  const [profilePictureUrl, setProfilePictureUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
   const [search, setSearch] = useState('');
@@ -24,6 +31,7 @@ export default function Employee() {
   const [assigning, setAssigning] = useState(false);
   const [toast, setToast] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   const notify = (message, type = 'success') => {
@@ -50,6 +58,36 @@ export default function Employee() {
     return () => window.clearInterval(interval);
   }, [loadData]);
 
+  const employeeProfile = riders.find(rider =>
+    rider.staffType === 'employee'
+    && rider.email?.toLowerCase() === currentUser?.email?.toLowerCase()
+  );
+
+  useEffect(() => {
+    let active = true;
+    let imageUrl = '';
+    if (!employeeProfile?.hasProfilePicture) {
+      setProfilePictureUrl('');
+      return undefined;
+    }
+
+    getRiderProfilePicture(employeeProfile.id).then(url => {
+      imageUrl = url || '';
+      if (active) {
+        setProfilePictureUrl(imageUrl);
+      } else if (imageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imageUrl);
+      }
+    }).catch(error => {
+      console.error('Unable to load employee profile picture:', error);
+    });
+
+    return () => {
+      active = false;
+      if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl);
+    };
+  }, [employeeProfile?.id, employeeProfile?.hasProfilePicture]);
+
   const assignRider = async (order, rider) => {
     setAssigning(true);
     try {
@@ -73,17 +111,32 @@ export default function Employee() {
     }
   };
 
+  const updateCoordinationStatus = async (order, status) => {
+    setAssigning(true);
+    try {
+      await updateOrder(order.id, { status });
+      notify(status === 'Assigned' ? 'Coordination started.' : 'Service request marked complete.');
+      await loadData();
+    } catch (error) {
+      console.error('Unable to update service coordination status:', error);
+      notify('Unable to update this service request.', 'danger');
+    } finally {
+      setAssigning(false);
+    }
+  };
+
   const filteredOrders = orders.filter(order =>
     !search ||
     [order.clientName, order.clientEmail, order.category, order.status, order.riderName]
       .some(value => String(value || '').toLowerCase().includes(search.toLowerCase()))
   );
   const pending = orders.filter(order => order.status === 'Pending Assignment' || !order.status);
-  const active = orders.filter(order => order.status === 'Order Ready' || order.status === 'Out for Delivery');
+  const active = orders.filter(order => ['Assigned', 'Order Ready', 'Out for Delivery'].includes(order.status));
   const completed = orders.filter(order => order.status === 'Completed');
   const trackableOrders = orders.filter(order =>
-    order.riderName && !['Completed', 'Rejected'].includes(order.status)
+    hasDeliveryRoute(order) && order.riderName && !['Completed', 'Rejected'].includes(order.status)
   );
+  const deliveryOrders = orders.filter(hasDeliveryRoute);
   const liveOrders = trackableOrders.filter(order => order.status === 'Out for Delivery');
   const trackedOrder = trackableOrders.find(order => order.id === selectedTrackId)
     || liveOrders[0]
@@ -101,52 +154,74 @@ export default function Employee() {
         sidebarId="employee-dashboard-sidebar"
       />
 
-      <aside id="employee-dashboard-sidebar" className={`employee-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+      <aside id="employee-dashboard-sidebar" className={`employee-sidebar mobile-portal-sidebar ${mobileMenuOpen ? 'is-open' : ''} ${sidebarCollapsed ? 'portal-sidebar-collapsed' : ''}`}>
+        <SidebarCollapseButton
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed(value => !value)}
+          sidebarId="employee-dashboard-sidebar"
+        />
         <div className="employee-brand">
           <PortalLogo />
           <p>Front Desk Portal</p>
         </div>
         <div className="employee-courier-card">
-          <div className="employee-courier-name">{userData?.name || currentUser?.displayName || 'Front Desk Team'}</div>
-          <div className="employee-courier-meta">
-            <span>Client & dispatch coordination</span>
+          <div className="employee-courier-identity">
+            <span className="employee-profile-avatar">
+              {profilePictureUrl
+                ? <img src={profilePictureUrl} alt={`${userData?.name || 'Employee'} profile`} />
+                : <UserRound size={20} />}
+            </span>
+            <div>
+              <div className="employee-courier-name">{userData?.name || currentUser?.displayName || 'Front Desk Team'}</div>
+              <div className="employee-courier-meta">
+                <span>Client & dispatch coordination</span>
+              </div>
+            </div>
           </div>
         </div>
         <ul className="employee-nav">
           {[
-            ['overview', 'Desk Overview'],
-            ['orders', 'Incoming Orders'],
-            ['dispatch', 'Rider Dispatch'],
-            ['tracking', 'Rider Tracking'],
-          ].map(([id, label]) => (
+            ['overview', 'Desk Overview', 'LayoutDashboard'],
+            ['orders', 'Incoming Orders', 'ClipboardList'],
+            ['dispatch', 'Rider Dispatch', 'Truck'],
+            ['tracking', 'Rider Tracking', 'MapPin'],
+            ['settings', 'Settings', 'Settings'],
+          ].map(([id, label, icon]) => (
             <li key={id}>
               <button
                 type="button"
                 className={`employee-nav-btn ${activeTab === id ? 'active' : ''}`}
+                aria-label={label}
+                title={sidebarCollapsed ? label : undefined}
                 onClick={() => { setActiveTab(id); closeMobileMenu(); }}
               >
-                {label}
+                <RoleNavIcon name={icon} size={18} />
+                <span>{label}</span>
                 {id === 'orders' && pending.length > 0 && <span className="employee-nav-badge">{pending.length}</span>}
                 {id === 'tracking' && liveOrders.length > 0 && <span className="employee-nav-badge">{liveOrders.length}</span>}
               </button>
             </li>
           ))}
         </ul>
-        <button className="btn btn-secondary btn-sm" style={{ marginTop: 'auto' }} onClick={() => navigate('/logout')}>
-          Log Out
+        <button className="btn btn-secondary btn-sm employee-logout" style={{ marginTop: 'auto' }} aria-label="Log out" title="Log out" onClick={() => navigate('/logout')}>
+          <RoleNavIcon name="LogOut" size={17} /><span>Log Out</span>
         </button>
       </aside>
 
       <main className="employee-content">
         <div className="employee-header">
           <div>
-            <h1>{activeTab === 'overview' ? 'Front Desk Overview' : activeTab === 'orders' ? 'Incoming Orders' : activeTab === 'dispatch' ? 'Rider Dispatch' : 'Rider Tracking'}</h1>
+            <h1>{activeTab === 'overview' ? 'Front Desk Overview' : activeTab === 'orders' ? 'Incoming Orders' : activeTab === 'dispatch' ? 'Rider Dispatch' : activeTab === 'settings' ? 'Account Settings' : 'Rider Tracking'}</h1>
             <p>{activeTab === 'tracking'
-              ? 'Follow assigned deliveries and monitor rider GPS updates as they happen.'
-              : 'Receive requests, confirm details, coordinate clients and assign riders.'}</p>
+              ? 'Follow active delivery routes and monitor rider GPS updates as they happen.'
+              : activeTab === 'settings'
+                ? 'Manage your profile information, photo, and account security.'
+                : 'Receive requests, confirm details, coordinate clients and assign riders.'}</p>
           </div>
-          <button className="btn btn-secondary btn-sm" type="button" onClick={loadData}>Refresh</button>
+          {activeTab !== 'settings' && <button className="btn btn-secondary btn-sm" type="button" onClick={loadData}>Refresh</button>}
         </div>
+
+        {activeTab === 'settings' && <AccountSettings variant="employee" />}
 
         {activeTab === 'overview' && (
           <>
@@ -160,16 +235,28 @@ export default function Employee() {
               <div className="admin-card-header"><h2>Newest requests</h2></div>
               <div className="admin-table-wrap">
                 <table className="admin-table">
-                  <thead><tr><th>Client</th><th>Service</th><th>Route</th><th>Status</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Client</th><th>Service</th><th>Route / location</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     {loading ? <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem' }}>Loading requests…</td></tr> :
                       pending.slice(0, 8).map(order => (
                         <tr key={order.id}>
                           <td><strong>{order.clientName || 'Client'}</strong><br /><small>{order.clientEmail}</small></td>
                           <td>{order.category}</td>
-                          <td>{order.pickupLocation} → {order.dropoffLocation}</td>
+                          <td>{hasDeliveryRoute(order)
+                            ? `${order.pickupLocation} → ${order.dropoffLocation}`
+                            : order.serviceDetails?.serviceLocation || getServiceWorkflow(order.category).title}</td>
                           <td>{order.status || 'Pending Assignment'}</td>
-                          <td><button className="btn btn-primary btn-sm" onClick={() => { setDispatchOrderId(order.id); setActiveTab('dispatch'); }}>Assign rider</button></td>
+                          <td>{hasDeliveryRoute(order) ? (
+                            <button className="btn btn-primary btn-sm" onClick={() => { setDispatchOrderId(order.id); setActiveTab('dispatch'); }}>Assign rider</button>
+                          ) : (
+                            <button
+                              className="btn btn-primary btn-sm"
+                              disabled={assigning}
+                              onClick={() => updateCoordinationStatus(order, 'Assigned')}
+                            >
+                              Start coordination
+                            </button>
+                          )}</td>
                         </tr>
                       ))}
                     {!loading && pending.length === 0 && <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem' }}>No requests are waiting.</td></tr>}
@@ -259,7 +346,7 @@ export default function Employee() {
         {activeTab === 'dispatch' && (
           <div className="employee-dispatch-page">
             <RiderAssignmentForm
-              orders={orders}
+              orders={deliveryOrders}
               riders={riders}
               onAssign={assignRider}
               saving={assigning}
@@ -268,13 +355,13 @@ export default function Employee() {
             <div className="admin-card">
               <div className="admin-card-header">
                 <h2>Dispatch queue</h2>
-                <span>{orders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)).length} deliveries ready for assignment</span>
+                <span>{deliveryOrders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)).length} deliveries ready for assignment</span>
               </div>
               <div className="admin-table-wrap">
                 <table className="admin-table">
                   <thead><tr><th>Order / Client</th><th>Delivery</th><th>Status</th><th>Rider</th><th /></tr></thead>
                   <tbody>
-                    {orders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)).map(order => (
+                    {deliveryOrders.filter(order => !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)).map(order => (
                       <tr key={order.id}>
                         <td><strong>#{shortOrderId(order.id)}</strong><br /><small>{order.clientName || 'Client'}</small></td>
                         <td>{order.pickupLocation || 'Pickup'} → {order.dropoffLocation || 'Drop-off'}</td>
@@ -287,7 +374,7 @@ export default function Employee() {
                         </td>
                       </tr>
                     ))}
-                    {orders.every(order => ['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)) && (
+                    {deliveryOrders.every(order => ['Out for Delivery', 'Completed', 'Rejected'].includes(order.status)) && (
                       <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem' }}>No deliveries are waiting for dispatch.</td></tr>
                     )}
                   </tbody>
@@ -310,7 +397,17 @@ export default function Employee() {
                   {filteredOrders.map(order => (
                     <tr key={order.id}>
                       <td><strong>#{String(order.id).slice(0, 10)}</strong><br /><small>{order.clientName}</small></td>
-                      <td>{order.category}</td>
+                      <td>
+                        <div>{order.category}</div>
+                        {!hasDeliveryRoute(order) && order.serviceDetails && (
+                          <small>
+                            {getServiceWorkflow(order.category).fields
+                              .filter(field => order.serviceDetails[field.name])
+                              .map(field => `${field.label}: ${order.serviceDetails[field.name]}`)
+                              .join(' · ')}
+                          </small>
+                        )}
+                      </td>
                       <td>{order.status || 'Pending Assignment'}</td>
                       <td>
                         {order.riderName || 'Unassigned'}
@@ -326,13 +423,23 @@ export default function Employee() {
                               Track rider
                             </button>
                           )}
-                          {!['Out for Delivery', 'Completed', 'Rejected'].includes(order.status) && (
+                          {hasDeliveryRoute(order) && !['Out for Delivery', 'Completed', 'Rejected'].includes(order.status) && (
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
                               onClick={() => { setDispatchOrderId(order.id); setActiveTab('dispatch'); }}
                             >
                               {order.riderName ? 'Change rider' : 'Assign rider'}
+                            </button>
+                          )}
+                          {!hasDeliveryRoute(order) && !['Completed', 'Rejected'].includes(order.status) && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={assigning}
+                              onClick={() => updateCoordinationStatus(order, order.status === 'Assigned' ? 'Completed' : 'Assigned')}
+                            >
+                              {order.status === 'Assigned' ? 'Mark complete' : 'Start coordination'}
                             </button>
                           )}
                           {order.status === 'Completed' && 'Completed'}

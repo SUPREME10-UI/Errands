@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import Joi from 'joi';
 import admin from 'firebase-admin';
+import { validateServiceRequest } from './src/lib/serviceWorkflows.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,6 +71,40 @@ const pool = {
 };
 const isDuplicateKeyError = error => error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
 
+function decodeProfilePicture(value) {
+  if (!value) return null;
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) {
+    const error = new Error('Profile picture must be a JPEG, PNG, or WebP image.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const [, mimeType, encodedImage] = match;
+  const image = Buffer.from(encodedImage, 'base64');
+  if (image.length > 1024 * 1024) {
+    const error = new Error('Profile pictures must be no larger than 1 MB after processing.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const isJpeg = mimeType === 'image/jpeg'
+    && image[0] === 0xff && image[1] === 0xd8
+    && image[image.length - 2] === 0xff && image[image.length - 1] === 0xd9;
+  const isPng = mimeType === 'image/png'
+    && image.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  const isWebp = mimeType === 'image/webp'
+    && image.toString('ascii', 0, 4) === 'RIFF'
+    && image.toString('ascii', 8, 12) === 'WEBP';
+  if (!image.length || !(isJpeg || isPng || isWebp)) {
+    const error = new Error('The uploaded file is not a valid JPEG, PNG, or WebP image.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return { image, mimeType };
+}
+
 // ─── Security Headers with Helmet ─────────────────────────────────────────
 app.use(helmet({
   contentSecurityPolicy: {
@@ -112,6 +147,64 @@ const contactLimiter = rateLimit({
   max: 10,
   message: 'Too many enquiries from this IP, please try again later.'
 });
+
+const reverseGeocodeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Too many location lookups. Please enter the pickup address manually or try again later.' }
+});
+
+const reverseGeocodeCache = new Map();
+let reverseGeocodeQueue = Promise.resolve();
+let lastReverseGeocodeAt = 0;
+
+function lookupOpenStreetMapLocation(latitude, longitude) {
+  const cacheKey = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+  if (reverseGeocodeCache.has(cacheKey)) {
+    return Promise.resolve(reverseGeocodeCache.get(cacheKey));
+  }
+
+  const lookup = reverseGeocodeQueue.then(async () => {
+    if (reverseGeocodeCache.has(cacheKey)) return reverseGeocodeCache.get(cacheKey);
+
+    const wait = Math.max(0, 1000 - (Date.now() - lastReverseGeocodeAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastReverseGeocodeAt = Date.now();
+
+    const query = new URLSearchParams({
+      format: 'jsonv2',
+      lat: String(latitude),
+      lon: String(longitude),
+      zoom: '18',
+      addressdetails: '1'
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${query}`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'en',
+        'User-Agent': 'RunMyErrand/1.0 (location lookup)'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      throw new Error(`OpenStreetMap location lookup failed with status ${response.status}.`);
+    }
+
+    const result = await response.json();
+    if (typeof result.display_name !== 'string' || !result.display_name.trim()) {
+      throw new Error('No nearby place name was found.');
+    }
+
+    const displayName = result.display_name.trim();
+    if (reverseGeocodeCache.size >= 500) {
+      reverseGeocodeCache.delete(reverseGeocodeCache.keys().next().value);
+    }
+    reverseGeocodeCache.set(cacheKey, displayName);
+    return displayName;
+  });
+  reverseGeocodeQueue = lookup.catch(() => undefined);
+  return lookup;
+}
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -270,10 +363,19 @@ const schemas = {
     phone: Joi.string().max(100),
     address: Joi.string().max(500)
   }),
+  profileUpdate: Joi.object({
+    name: Joi.string().trim().min(1).max(255).required(),
+    phone: Joi.string().trim().max(100).allow('').default(''),
+    address: Joi.string().trim().max(500).allow('').default('')
+  }),
   order: Joi.object({
     category: Joi.string().required().max(255),
-    pickupLocation: Joi.string().required().max(500),
-    dropoffLocation: Joi.string().required().max(500),
+    pickupLocation: Joi.string().trim().max(500).allow('').default(''),
+    dropoffLocation: Joi.string().trim().max(500).allow('').default(''),
+    serviceDetails: Joi.object()
+      .max(30)
+      .pattern(/^[a-zA-Z][a-zA-Z0-9]*$/, Joi.string().trim().max(1000).allow(''))
+      .default({}),
     description: Joi.string().required().max(2000),
     urgency: Joi.string().valid('Standard', 'Urgent', 'Express').default('Standard'),
     clientName: Joi.string().max(255),
@@ -378,7 +480,10 @@ async function initDb() {
   try {
     await applySchema();
 
+    await ensureColumn('users', 'profile_picture', 'MEDIUMBLOB');
+    await ensureColumn('users', 'profile_picture_mime', 'VARCHAR(50)');
     await ensureColumn('orders', 'client_phone', 'VARCHAR(100)');
+    await ensureColumn('orders', 'service_details', 'JSON NULL');
     await ensureColumn('orders', 'rider_latitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_longitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_location_updated_at', 'TIMESTAMP NULL');
@@ -402,6 +507,8 @@ async function initDb() {
     await ensureColumn('riders', 'staff_type', "VARCHAR(50) DEFAULT 'rider'");
     await ensureColumn('riders', 'email', 'VARCHAR(255)');
     await ensureColumn('riders', 'ghana_card_number', 'VARCHAR(20)');
+    await ensureColumn('riders', 'profile_picture', 'MEDIUMBLOB');
+    await ensureColumn('riders', 'profile_picture_mime', 'VARCHAR(50)');
 
     const legacyUserResult = await pool.query(
       `SELECT name, email FROM users
@@ -446,8 +553,8 @@ async function initDb() {
           id: "service-1",
           title: "Personal & Corporate Errands",
           badge: "Corporate",
-          desc: "Day-to-day corporate workflow operations and office administration support tasks for local startups and multi-nationals.",
-          bullets: ["Corporate document filing", "Office supplies sourcing & deliveries", "Premium administrative runs"],
+          desc: "Personal and business errands, administrative assistance and practical day-to-day coordination.",
+          bullets: ["Corporate document filing", "Office supplies and vendor coordination", "Scheduled personal or business assistance"],
           iconName: "Briefcase",
           basePrice: 50
         },
@@ -455,8 +562,8 @@ async function initDb() {
           id: "service-2",
           title: "Parcel Pickup & Delivery",
           badge: "Logistics",
-          desc: "Highly secure, trackable city-wide delivery solutions for corporate boxes, document packets, and critical customer parcels.",
-          bullets: ["Same-day document delivery", "Multi-point parcel pickups", "Fragile product courier"],
+          desc: "Coordinated collection and handover for parcels and documents when transport is required.",
+          bullets: ["Scheduled document collection", "Agreed pickup and handover points", "Handling instructions confirmed in advance"],
           iconName: "Truck",
           basePrice: 50
         },
@@ -464,8 +571,8 @@ async function initDb() {
           id: "service-3",
           title: "Travel & Support",
           badge: "Support",
-          desc: "Logistics planning, ticket collections, luggage pickups, and hospitality greeting services at Kotoka International Airport.",
-          bullets: ["Luggage pickup & routing", "Kotoka Airport meet-and-greet", "Hotel protocol coordination"],
+          desc: "On-ground coordination for arrivals, guests, appointments and other agreed travel needs.",
+          bullets: ["Arrival and guest coordination", "Airport or hotel support", "Travel-related appointments and follow-up"],
           iconName: "Plane",
           basePrice: 80
         },
@@ -473,8 +580,8 @@ async function initDb() {
           id: "service-4",
           title: "Shopping & Vendor Services",
           badge: "Personal",
-          desc: "Careful grocery shopping, local vendor coordination, purchase procurement, and fresh farm-produce supply runs.",
-          bullets: ["Makola / Melcom grocery runs", "Vendor payment delivery", "Bulky item purchase logistics"],
+          desc: "Client-approved sourcing, purchasing and vendor coordination within an agreed budget.",
+          bullets: ["Shopping and product sourcing", "Vendor liaison and purchasing", "Receipts and approved spending updates"],
           iconName: "ShoppingCart",
           basePrice: 60
         },
@@ -482,8 +589,8 @@ async function initDb() {
           id: "service-5",
           title: "House Management",
           badge: "Property",
-          desc: "Supervise maintenance teams, coordinate meter updates, arrange key handovers, and manage domestic task schedules.",
-          bullets: ["Artisan & repair oversight", "Electricity meter prepayments", "Key collection & security drops"],
+          desc: "Property checks, tenant communication and maintenance coordination within an agreed scope.",
+          bullets: ["Property condition checks", "Maintenance and service-provider coordination", "Tenant communication and reporting"],
           iconName: "Home",
           basePrice: 120
         },
@@ -491,8 +598,8 @@ async function initDb() {
           id: "service-6",
           title: "Documentation & Compliance Assistance",
           badge: "Compliance",
-          desc: "Professional administrative queues at registrar of companies (RGD), immigration offices, and municipality registries.",
-          bullets: ["RGD business permit filings", "Permit submission queues", "Document notary processing"],
+          desc: "Administrative coordination for document collection, appointments, submissions and follow-ups.",
+          bullets: ["Document collection and submission coordination", "Appointment and process follow-up", "Administrative support (no legal advice)"],
           iconName: "FileText",
           basePrice: 150
         },
@@ -500,8 +607,8 @@ async function initDb() {
           id: "service-7",
           title: "Site Inspection Updates",
           badge: "Inspections",
-          desc: "Ideal for Diaspora developers. We visit real-estate projects, supply check updates, and provide certified photo reports.",
-          bullets: ["High-res visual site recording", "Material delivery verification", "Formal inspection PDF logs"],
+          desc: "On-ground site visits and progress updates based on a client-agreed checklist and reporting format.",
+          bullets: ["Site observations and agreed photo updates", "Progress checks against supplied instructions", "Written updates for client review"],
           iconName: "Camera",
           basePrice: 250
         }
@@ -641,6 +748,25 @@ app.get('/js/env-config.js', (req, res) => {
 
 // ─── MySQL-backed API Endpoints ──────────────────────────────────────────────
 
+app.post('/api/location/reverse', reverseGeocodeLimiter, async (req, res) => {
+  const { latitude, longitude } = req.body || {};
+  if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+    || typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return res.status(400).json({ error: 'A valid latitude and longitude are required.' });
+  }
+
+  try {
+    const displayName = await lookupOpenStreetMapLocation(latitude, longitude);
+    res.json({
+      displayName,
+      attribution: '© OpenStreetMap contributors'
+    });
+  } catch (error) {
+    console.error('OpenStreetMap location lookup failed:', error.message);
+    res.status(502).json({ error: error.message || 'Unable to look up this location. Enter the pickup address manually.' });
+  }
+});
+
 // 1. Users Profile
 app.get('/api/users', verifyFirebaseToken, requireAdmin, async (req, res) => {
   try {
@@ -670,6 +796,41 @@ app.put('/api/users/:uid/role', verifyFirebaseToken, requireAdmin, async (req, r
   }
 });
 
+app.put('/api/users/:uid/profile', verifyFirebaseToken, validate(schemas.profileUpdate), async (req, res) => {
+  if (req.params.uid !== req.user.uid) {
+    return res.status(403).json({ error: 'You can only update your own account details.' });
+  }
+
+  try {
+    const accountResult = await pool.query(
+      'SELECT email, role FROM users WHERE uid = $1',
+      [req.user.uid]
+    );
+    const account = accountResult.rows[0];
+    if (!account) return res.status(404).json({ error: 'User profile not found.' });
+
+    const { name, phone, address } = req.validatedBody;
+    await pool.query(
+      'UPDATE users SET name = $1, phone = $2, address = $3 WHERE uid = $4',
+      [name, phone, address, req.user.uid]
+    );
+    if (['employee', 'rider'].includes(account.role)) {
+      await pool.query(
+        'UPDATE riders SET name = $1, phone = $2 WHERE LOWER(email) = LOWER($3)',
+        [name, phone, account.email]
+      );
+    }
+
+    const updatedUser = await pool.query(
+      'SELECT uid, email, role, name, phone, address, created_at as "createdAt", profile_picture IS NOT NULL as "hasProfilePicture" FROM users WHERE uid = $1',
+      [req.user.uid]
+    );
+    res.json(updatedUser.rows[0]);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
 app.get('/api/users/:uid', verifyFirebaseToken, requireSelfOrAdmin, async (req, res) => {
   try {
     const { uid } = req.params;
@@ -679,12 +840,64 @@ app.get('/api/users/:uid', verifyFirebaseToken, requireSelfOrAdmin, async (req, 
       return res.status(400).json({ error: 'Invalid user ID format' });
     }
     
-    const result = await pool.query('SELECT uid, email, role, name, phone, address, created_at FROM users WHERE uid = $1', [uid]);
+    const result = await pool.query(
+      'SELECT uid, email, role, name, phone, address, created_at, profile_picture IS NOT NULL as "hasProfilePicture" FROM users WHERE uid = $1',
+      [uid]
+    );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
     res.json(result.rows[0]);
   } catch (error) {
+    handleError(error, res);
+  }
+});
+
+app.get('/api/users/:uid/profile-picture', verifyFirebaseToken, requireSelfOrAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT profile_picture as "profilePicture", profile_picture_mime as "profilePictureMime" FROM users WHERE uid = $1',
+      [req.params.uid]
+    );
+    const profile = result.rows[0];
+    if (!profile?.profilePicture) {
+      return res.status(204).end();
+    }
+
+    res.set({
+      'Content-Type': profile.profilePictureMime,
+      'Cache-Control': 'private, max-age=300',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    res.send(profile.profilePicture);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
+app.put('/api/users/:uid/profile-picture', verifyFirebaseToken, async (req, res) => {
+  if (req.params.uid !== req.user.uid) {
+    return res.status(403).json({ error: 'You can only update your own profile picture.' });
+  }
+
+  try {
+    const profilePicture = decodeProfilePicture(req.body.profilePicture);
+    if (!profilePicture) {
+      return res.status(400).json({ error: 'A profile picture is required.' });
+    }
+
+    const result = await pool.query(
+      `UPDATE users
+       SET profile_picture = $1, profile_picture_mime = $2
+       WHERE uid = $3`,
+      [profilePicture.image, profilePicture.mimeType, req.user.uid]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'User profile not found.' });
+    }
+    res.json({ hasProfilePicture: true });
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
     handleError(error, res);
   }
 });
@@ -800,7 +1013,7 @@ app.post('/api/users', authLimiter, verifyFirebaseToken, validate(schemas.user),
       [uid, email, name || '', phone || '', address || '']
     );
     const savedUser = await pool.query(
-      'SELECT uid, email, role, name, phone, address, created_at FROM users WHERE uid = $1',
+      'SELECT uid, email, role, name, phone, address, created_at, profile_picture IS NOT NULL as "hasProfilePicture" FROM users WHERE uid = $1',
       [uid]
     );
     res.json(savedUser.rows[0]);
@@ -873,6 +1086,7 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
   try {
     const { userId } = req.query;
     const sharedFields = `id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
+                          service_details as "serviceDetails",
                           description, urgency, client_name as "clientName", client_phone as "clientPhone",
                           status, created_at as "createdAt",
                           rider_name as "riderName", rider_phone as "riderPhone",
@@ -882,6 +1096,7 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
 
     if (req.account.role === 'admin' || req.account.role === 'employee') {
       const fields = `id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
+                      service_details as "serviceDetails",
                       description, urgency, client_name as "clientName", client_phone as "clientPhone", client_email as "clientEmail",
                       user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
                       rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
@@ -903,6 +1118,8 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
         `SELECT ${sharedFields}
          FROM orders
         WHERE LOWER(TRIM(SUBSTRING_INDEX(rider_name, '(', 1))) = $1
+          AND pickup_location IS NOT NULL AND pickup_location <> ''
+          AND dropoff_location IS NOT NULL AND dropoff_location <> ''
          ORDER BY created_at DESC`,
         [courierName]
       );
@@ -1002,7 +1219,20 @@ app.put('/api/orders/:id/location', locationLimiter, verifyFirebaseToken, async 
 
 app.post('/api/orders', verifyFirebaseToken, requireRoles('user', 'admin'), validate(schemas.order), async (req, res) => {
   try {
-    const { category, pickupLocation, dropoffLocation, description, urgency, clientName, clientEmail, userId, createdAt } = req.validatedBody;
+    const {
+      category,
+      pickupLocation,
+      dropoffLocation,
+      serviceDetails,
+      description,
+      urgency,
+      clientName,
+      clientEmail,
+      userId,
+      createdAt
+    } = req.validatedBody;
+    const serviceRequestError = validateServiceRequest(category, serviceDetails, pickupLocation, dropoffLocation);
+    if (serviceRequestError) return res.status(400).json({ error: serviceRequestError });
     if (req.account.role !== 'admin' && userId !== req.user.uid) {
       return res.status(403).json({ error: 'You can only create orders for your own account.' });
     }
@@ -1014,10 +1244,10 @@ app.post('/api/orders', verifyFirebaseToken, requireRoles('user', 'admin'), vali
     const dateStr = req.account.role === 'admin' && createdAt ? createdAt : new Date().toISOString();
 
     await pool.query(
-      `INSERT INTO orders (id, category, pickup_location, dropoff_location, description, urgency, client_name, client_phone, client_email, user_id, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO orders (id, category, pickup_location, dropoff_location, service_details, description, urgency, client_name, client_phone, client_email, user_id, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
-        id, category, pickupLocation, dropoffLocation, description, urgency,
+        id, category, pickupLocation || null, dropoffLocation || null, serviceDetails, description, urgency,
         req.account.role === 'admin' ? clientName || req.account.name : req.account.name,
         req.account.role === 'admin' ? null : req.account.phone,
         req.account.role === 'admin' ? clientEmail || req.account.email : req.account.email,
@@ -1027,6 +1257,7 @@ app.post('/api/orders', verifyFirebaseToken, requireRoles('user', 'admin'), vali
     );
     const result = await pool.query(
       `SELECT id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
+              service_details as "serviceDetails",
               description, urgency, client_name as "clientName", client_phone as "clientPhone", client_email as "clientEmail",
               user_id as "userId", status, created_at as "createdAt"
        FROM orders WHERE id = $1`,
@@ -1035,12 +1266,14 @@ app.post('/api/orders', verifyFirebaseToken, requireRoles('user', 'admin'), vali
     const order = result.rows[0];
     await sendEmailNotification({
       to: [order.clientEmail, 'info@runmyerrandgh.com'].filter(Boolean),
-      subject: `New Errand Booked: ${order.id} [${order.urgency}]`,
-      html: `<h2>New Errand</h2>
+      subject: `New Service Request: ${order.id} [${order.urgency}]`,
+      html: `<h2>New Service Request</h2>
         <p><strong>ID:</strong> ${escapeHtml(order.id)}</p>
         <p><strong>Category:</strong> ${escapeHtml(order.category)}</p>
-        <p><strong>Pickup:</strong> ${escapeHtml(order.pickupLocation)}</p>
-        <p><strong>Drop-off:</strong> ${escapeHtml(order.dropoffLocation)}</p>
+        ${order.pickupLocation ? `<p><strong>Pickup:</strong> ${escapeHtml(order.pickupLocation)}</p>` : ''}
+        ${order.dropoffLocation ? `<p><strong>Drop-off:</strong> ${escapeHtml(order.dropoffLocation)}</p>` : ''}
+        <p><strong>Service details:</strong></p>
+        <ul>${Object.entries(order.serviceDetails || {}).filter(([, value]) => value).map(([key, value]) => `<li>${escapeHtml(key.replace(/([A-Z])/g, ' $1'))}: ${escapeHtml(value)}</li>`).join('')}</ul>
         <p><strong>Priority:</strong> ${escapeHtml(order.urgency)}</p>
         <p><strong>Client:</strong> ${escapeHtml(order.clientEmail)}</p>
         <hr><p>${escapeHtml(order.description)}</p>`
@@ -1058,12 +1291,24 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
     const body = req.body || {};
     const { status, riderName, riderPhone, riderVehicleType, riderPlate, riderColor } = body;
     const existingResult = await pool.query(
-      `SELECT user_id as "userId", status, rider_name as "riderName", category
+      `SELECT user_id as "userId", status, rider_name as "riderName", category,
+              pickup_location as "pickupLocation", dropoff_location as "dropoffLocation"
        FROM orders WHERE id = $1`,
       [id]
     );
     const existingOrder = existingResult.rows[0];
     if (!existingOrder) return res.status(404).json({ error: 'Order not found' });
+    const hasDeliveryRoute = Boolean(existingOrder.pickupLocation && existingOrder.dropoffLocation);
+    const includesCourierFields = ['riderName', 'riderPhone', 'riderVehicleType', 'riderPlate', 'riderColor']
+      .some(field => Object.prototype.hasOwnProperty.call(body, field));
+    if (req.account.role === 'rider' && !hasDeliveryRoute) {
+      return res.status(403).json({ error: 'Courier accounts can only update requests that include a delivery route.' });
+    }
+    if ((req.account.role === 'admin' || req.account.role === 'employee')
+      && !hasDeliveryRoute
+      && (includesCourierFields || ['Order Ready', 'Out for Delivery', 'Accepted'].includes(status))) {
+      return res.status(400).json({ error: 'This request is coordinated as a service and cannot be assigned to a courier or moved through delivery statuses.' });
+    }
     let courierName = '';
 
     if (req.account.role === 'rider') {
@@ -1154,6 +1399,7 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
 
     const result = await auditClient.query(
       `SELECT id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
+              service_details as "serviceDetails",
               description, urgency, client_name as "clientName", client_email as "clientEmail",
               user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
               rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
@@ -1478,11 +1724,12 @@ app.get('/api/riders', verifyFirebaseToken, requireAdminOrEmployee, async (req, 
     }
 
     const result = req.account.role === 'admin'
-      ? await pool.query('SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType", ghana_card_number as "ghanaCardNumber" FROM riders ORDER BY created_at DESC')
+      ? await pool.query('SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType", ghana_card_number as "ghanaCardNumber", profile_picture IS NOT NULL as "hasProfilePicture" FROM riders ORDER BY created_at DESC')
       : req.account.role === 'employee'
-        ? await pool.query('SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType" FROM riders ORDER BY created_at DESC')
+        ? await pool.query('SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType", profile_picture IS NOT NULL as "hasProfilePicture" FROM riders ORDER BY created_at DESC')
         : await pool.query(
-        `SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType"
+        `SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType",
+                profile_picture IS NOT NULL as "hasProfilePicture"
          FROM riders
          WHERE lower(email) = lower($1)
          ORDER BY created_at DESC`,
@@ -1492,6 +1739,35 @@ app.get('/api/riders', verifyFirebaseToken, requireAdminOrEmployee, async (req, 
       return res.status(403).json({ error: 'A single courier profile must be linked to this rider account.' });
     }
     res.json(result.rows);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
+app.get('/api/riders/:id/profile-picture', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT email, profile_picture as "profilePicture", profile_picture_mime as "profilePictureMime" FROM riders WHERE id = $1',
+      [req.params.id]
+    );
+    const profile = result.rows[0];
+    if (!profile?.profilePicture) {
+      return res.status(204).end();
+    }
+
+    if (req.account.role !== 'admin') {
+      if (!['employee', 'rider'].includes(req.account.role)
+        || profile.email?.toLowerCase() !== req.account.email?.toLowerCase()) {
+        return res.status(403).json({ error: 'You do not have access to this profile picture.' });
+      }
+    }
+
+    res.set({
+      'Content-Type': profile.profilePictureMime,
+      'Cache-Control': 'private, max-age=300',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    res.send(profile.profilePicture);
   } catch (error) {
     handleError(error, res);
   }
@@ -1568,6 +1844,7 @@ app.post('/api/riders', strictLimiter, verifyFirebaseToken, requireAdmin, async 
   let invitationEmailSent = false;
   try {
     const { id, name, phone, vehicleType, plate, color, status, staffType } = req.body;
+    const profilePicture = decodeProfilePicture(req.body.profilePicture);
     const email = String(req.body.email || '').trim().toLowerCase();
     const requestedGhanaCardNumber = typeof req.body.ghanaCardNumber === 'string'
       ? req.body.ghanaCardNumber.trim().toUpperCase()
@@ -1674,8 +1951,9 @@ app.post('/api/riders', strictLimiter, verifyFirebaseToken, requireAdmin, async 
     }
 
     await client.query(
-      `INSERT INTO riders (id, name, email, phone, vehicle_type, plate, color, status, staff_type, ghana_card_number)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO riders
+         (id, name, email, phone, vehicle_type, plate, color, status, staff_type, ghana_card_number, profile_picture, profile_picture_mime)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON DUPLICATE KEY UPDATE
          name = VALUES(name),
          email = VALUES(email),
@@ -1685,11 +1963,17 @@ app.post('/api/riders', strictLimiter, verifyFirebaseToken, requireAdmin, async 
          color = VALUES(color),
          status = VALUES(status),
          staff_type = VALUES(staff_type),
-         ghana_card_number = COALESCE(VALUES(ghana_card_number), riders.ghana_card_number)`,
-      [riderId, name, email, phone, vehicleType || '', plate || '', color || '', status || 'active', staffRole, ghanaCardNumber]
+         ghana_card_number = COALESCE(VALUES(ghana_card_number), riders.ghana_card_number),
+         profile_picture = COALESCE(VALUES(profile_picture), riders.profile_picture),
+         profile_picture_mime = COALESCE(VALUES(profile_picture_mime), riders.profile_picture_mime)`,
+      [
+        riderId, name, email, phone, vehicleType || '', plate || '', color || '',
+        status || 'active', staffRole, ghanaCardNumber, profilePicture?.image || null,
+        profilePicture?.mimeType || null
+      ]
     );
     const result = await client.query(
-      'SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType", ghana_card_number as "ghanaCardNumber" FROM riders WHERE id = $1',
+      'SELECT id, name, email, phone, vehicle_type as "vehicleType", plate, color, status, staff_type as "staffType", ghana_card_number as "ghanaCardNumber", profile_picture IS NOT NULL as "hasProfilePicture" FROM riders WHERE id = $1',
       [riderId]
     );
 
@@ -1873,6 +2157,15 @@ app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAd
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
+    const routeResult = await pool.query(
+      'SELECT pickup_location as "pickupLocation", dropoff_location as "dropoffLocation" FROM orders WHERE id = $1',
+      [id]
+    );
+    if (!routeResult.rows[0]) return res.status(404).json({ error: 'Order not found' });
+    if (!routeResult.rows[0].pickupLocation || !routeResult.rows[0].dropoffLocation) {
+      return res.status(400).json({ error: 'This request is coordinated as a service and does not use courier dispatch.' });
+    }
+
     const updateResult = await pool.query(
       `UPDATE orders SET
          status = 'Assigned',
@@ -1891,6 +2184,7 @@ app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAd
 
     const result = await pool.query(
       `SELECT id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
+              service_details as "serviceDetails",
               description, urgency, client_name as "clientName", client_email as "clientEmail",
               user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
               rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
@@ -1956,6 +2250,10 @@ app.put('/api/orders/:id/reject', strictLimiter, verifyFirebaseToken, requireAdm
   } catch (error) {
     handleError(error, res);
   }
+});
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
 });
 
 app.use(express.static(staticDir));

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import './book-now.css';
@@ -13,6 +13,8 @@ import {
 
 import { getServices } from '../lib/dbHelper';
 import { isDemoUser } from '../lib/runtimeMode';
+import ServiceRequestFields from '../components/ServiceRequestFields';
+import { coreServiceCategories, getServiceWorkflow, requiresDeliveryRoute, validateServiceRequest } from '../lib/serviceWorkflows';
 
 export default function BookNow() {
   const { currentUser } = useAuth();
@@ -23,19 +25,15 @@ export default function BookNow() {
   const [category, setCategory] = useState('');
   const [pickup, setPickup] = useState('');
   const [dropoff, setDropoff] = useState('');
+  const [serviceDetails, setServiceDetails] = useState({});
   const [description, setDescription] = useState('');
   const [urgency, setUrgency] = useState('Standard');
-  const [selectedFiles, setSelectedFiles] = useState([]);
-  const [categoryOpen, setCategoryOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [modalConfig, setModalConfig] = useState(null);
 
   const showAlert = (message, title = "Notice", type = "warning") => {
     setModalConfig({ message, title, type });
   };
-
-  const fileInputRef = useRef(null);
-  const categoryWrapperRef = useRef(null);
 
   const [categories, setCategories] = useState([]);
 
@@ -45,13 +43,18 @@ export default function BookNow() {
         const list = await getServices();
         const mapped = list.map(s => ({
           value: s.title,
-          desc: s.desc,
+          desc: getServiceWorkflow(s.title).description,
           base: s.basePrice
         }));
-        setCategories(mapped);
-        if (mapped.length > 0) {
-          setCategory(mapped[0].value);
-        }
+        const coreServices = coreServiceCategories
+          .filter(service => !mapped.some(existing => existing.value === service.title))
+          .map(service => ({
+            value: service.title,
+            desc: getServiceWorkflow(service.title).description,
+            base: null
+          }));
+        const allServices = [...mapped, ...coreServices];
+        setCategories(allServices);
       } catch (err) {
         console.error("Error fetching categories in BookNow:", err);
       }
@@ -59,28 +62,20 @@ export default function BookNow() {
     loadCategories();
   }, []);
 
-  // Close category select on outside clicks
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (categoryWrapperRef.current && !categoryWrapperRef.current.contains(event.target)) {
-        setCategoryOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   const handleNextStep = () => {
     if (currentStep === 1 && !category) {
       showAlert('Please select a service category.');
       return;
     }
-    if (currentStep === 2 && (!pickup.trim() || !dropoff.trim())) {
-      showAlert('Please provide pickup and dropoff locations.');
-      return;
+    if (currentStep === 2) {
+      const error = validateServiceRequest(category, serviceDetails, pickup, dropoff);
+      if (error) {
+        showAlert(error);
+        return;
+      }
     }
     if (currentStep === 3 && !description.trim()) {
-      showAlert('Please enter errand details.');
+      showAlert('Please describe the support you need.');
       return;
     }
     if (currentStep < 4) {
@@ -94,15 +89,6 @@ export default function BookNow() {
     }
   };
 
-  const handleFileUpload = (e) => {
-    const files = Array.from(e.target.files);
-    setSelectedFiles(prev => [...prev, ...files]);
-  };
-
-  const handleRemoveFile = (idx) => {
-    setSelectedFiles(prev => prev.filter((_, i) => i !== idx));
-  };
-
   const handleBookErrand = async (e) => {
     e.preventDefault();
     if (!currentUser) {
@@ -114,8 +100,9 @@ export default function BookNow() {
 
     const data = {
       category,
-      pickupLocation: pickup,
-      dropoffLocation: dropoff,
+      pickupLocation: requiresDeliveryRoute(category, serviceDetails) ? pickup.trim() : '',
+      dropoffLocation: requiresDeliveryRoute(category, serviceDetails) ? dropoff.trim() : '',
+      serviceDetails,
       description,
       urgency,
       clientName: currentUser.displayName || "Customer",
@@ -206,8 +193,8 @@ export default function BookNow() {
               </svg>
             </div>
             <div className="wizard-header-text">
-              <h2>Book a New Errand</h2>
-              <p>Fill out our custom logistics form to get dispatched in real time.</p>
+              <h2>Request a Service</h2>
+              <p>Tell us what you need. We will review the scope and coordinate the right support.</p>
             </div>
           </div>
           
@@ -228,10 +215,15 @@ export default function BookNow() {
           <form onSubmit={handleBookErrand} className="standalone-wizard-form">
             {currentStep === 1 && (
               <div className="wizard-step-content">
-                <h3 className="step-title">Step 1: Select Errand Category</h3>
+                <h3 className="step-title">Step 1: Select a Service</h3>
                 <div className="form-group">
-                  <label className="form-label">Errand Category</label>
-                  <Select value={category} onValueChange={(val) => setCategory(val)}>
+                  <label className="form-label">Service category</label>
+                  <Select value={category} onValueChange={(val) => {
+                    setCategory(val);
+                    setServiceDetails({});
+                    setPickup('');
+                    setDropoff('');
+                  }}>
                     <SelectTrigger className="w-full h-auto p-4 rounded-lg border-[1px] border-solid border-[var(--border)] bg-transparent hover:bg-transparent focus:ring-0">
                       <div className="flex items-center gap-4">
                         <div className="bg-blue-50 p-2 rounded-lg text-blue-500">
@@ -269,64 +261,50 @@ export default function BookNow() {
 
             {currentStep === 2 && (
               <div className="wizard-step-content">
-                <h3 className="step-title">Step 2: Provide Location Details</h3>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="book-pickup-location">📍 Pickup Location *</label>
-                  <input
-                    id="book-pickup-location"
-                    className="form-input location-input-field"
-                    type="text"
-                    value={pickup}
-                    onChange={(e) => setPickup(e.target.value)}
-                    placeholder="E.g. East Legon, Accra"
-                    required
-                  />
-                </div>
-                <div className="form-group" style={{ marginTop: '1.25rem' }}>
-                  <label className="form-label" htmlFor="book-dropoff-location">🎯 Dropoff Location *</label>
-                  <input
-                    id="book-dropoff-location"
-                    className="form-input location-input-field"
-                    type="text"
-                    value={dropoff}
-                    onChange={(e) => setDropoff(e.target.value)}
-                    placeholder="E.g. Osu, Oxford Street, Accra"
-                    required
-                  />
-                </div>
+                <h3 className="step-title">Step 2: Request Details</h3>
+                <ServiceRequestFields
+                  category={category}
+                  details={serviceDetails}
+                  onDetailsChange={setServiceDetails}
+                  pickup={pickup}
+                  onPickupChange={setPickup}
+                  dropoff={dropoff}
+                  onDropoffChange={setDropoff}
+                />
               </div>
             )}
 
             {currentStep === 3 && (
               <div className="wizard-step-content">
-                <h3 className="step-title">Step 3: Description & Urgency</h3>
+                <h3 className="step-title">Step 3: Timing & Instructions</h3>
                 <div className="form-group">
-                  <label className="form-label">Urgency</label>
+                  <label className="form-label">Timing preference</label>
                   <select className="form-select" value={urgency} onChange={(e) => setUrgency(e.target.value)}>
-                    <option value="Standard">Standard (Within 24 Hours)</option>
-                    <option value="Urgent">Urgent (Within 3 Hours)</option>
-                    <option value="Express">Express direct dispatch (90 Mins)</option>
+                    <option value="Standard">Standard review</option>
+                    <option value="Urgent">Time-sensitive</option>
+                    <option value="Express">Highest priority (subject to availability)</option>
                   </select>
                 </div>
                 <div className="form-group" style={{ marginTop: '1rem' }}>
-                  <label className="form-label">Details</label>
-                  <textarea className="form-textarea" rows="4" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the errand..." required></textarea>
+                  <label className="form-label">Additional instructions</label>
+                  <textarea className="form-textarea" rows="4" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Share any context, access arrangements, approvals or other instructions..."></textarea>
                 </div>
+                <p className="service-request-note">Timing and availability are confirmed after the request is reviewed. RME will confirm the scope, quotation and any third-party costs before proceeding.</p>
               </div>
             )}
 
             {currentStep === 4 && (
               <div className="wizard-step-content">
-                <h3 className="step-title">Step 4: Attach Files & Confirm</h3>
-                <div className="drop-zone" onClick={() => fileInputRef.current?.click()} style={{ cursor: 'pointer', padding: '2rem', border: '2px dashed var(--border)', textAlign: 'center', borderRadius: '8px', marginBottom: '1rem' }}>
-                  <input type="file" multiple style={{ display: 'none' }} ref={fileInputRef} onChange={handleFileUpload} />
-                  <p>Click or drag to attach files (optional)</p>
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  {selectedFiles.map((f, i) => (
-                    <span key={i} style={{ background: 'var(--bg)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.8rem' }}>
-                      {f.name} <button type="button" onClick={() => handleRemoveFile(i)} style={{ background: 'none', border: 'none', color: 'red', cursor: 'pointer' }}>x</button>
-                    </span>
+                <h3 className="step-title">Step 4: Review & Confirm</h3>
+                <div className="service-request-overview" style={{ marginBottom: '1rem' }}>
+                  <h3>{getServiceWorkflow(category).title}</h3>
+                  <p>{category}</p>
+                  {requiresDeliveryRoute(category, serviceDetails) && <p>{pickup} → {dropoff}</p>}
+                  {!requiresDeliveryRoute(category, serviceDetails) && serviceDetails.serviceLocation && (
+                    <p>{getServiceWorkflow(category).locationLabel || 'Service location'}: {serviceDetails.serviceLocation}</p>
+                  )}
+                  {Object.entries(serviceDetails).filter(([key, value]) => value && key !== 'requiresTransport' && key !== 'serviceLocation').map(([key, value]) => (
+                    <p key={key}><strong>{key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())}:</strong> {value}</p>
                   ))}
                 </div>
               </div>

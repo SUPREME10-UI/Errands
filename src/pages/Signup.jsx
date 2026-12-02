@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import authBg from '../assets/auth-bg.jpg';
 import './auth.css';
@@ -14,6 +15,7 @@ export default function Signup() {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const { signup, currentUser } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -122,15 +124,27 @@ export default function Signup() {
 
           <div className="form-group">
             <label className="form-label" htmlFor="signup-password">Password</label>
-            <input
-              className="form-input"
-              type="password"
-              id="signup-password"
-              required
-              placeholder="••••••••"
-              value={formData.password}
-              onChange={handleChange}
-            />
+            <div className="auth-password-input-wrap">
+              <input
+                className="form-input"
+                type={showPassword ? 'text' : 'password'}
+                id="signup-password"
+                autoComplete="new-password"
+                required
+                placeholder="••••••••"
+                value={formData.password}
+                onChange={handleChange}
+              />
+              <button
+                type="button"
+                className="auth-password-visibility"
+                onClick={() => setShowPassword(visible => !visible)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+              </button>
+            </div>
           </div>
 
           {error && <p className="error-msg">{error}</p>}

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getServices } from '../lib/dbHelper';
+import { coreServiceCategories, getServiceWorkflow } from '../lib/serviceWorkflows';
+import '../components/service-request-fields.css';
 
 const iconMap = {
   Briefcase: (
@@ -237,7 +239,15 @@ export default function Services() {
     const fetchServicesData = async () => {
       try {
         const data = await getServices();
-        setServicesList(data);
+        const coreServices = coreServiceCategories
+          .filter(service => !data.some(existing => existing.title === service.title))
+          .map(service => ({
+            ...service,
+            id: `core-${service.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            desc: getServiceWorkflow(service.title).description,
+            basePrice: null
+          }));
+        setServicesList([...data, ...coreServices]);
       } catch (err) {
         console.error("Error fetching dynamic services:", err);
       } finally {
@@ -257,7 +267,7 @@ export default function Services() {
       <section className="services-hero">
         <div className="container">
           <h1>Our Professional Services</h1>
-          <p>From personal errands and corporate support to property coordination and on-ground assistance, RME helps make everyday responsibilities easier.</p>
+          <p>Run My Errand provides personal assistance, business support, property coordination, inspections, documentation help and on-ground support in Ghana.</p>
         </div>
       </section>
 
@@ -284,7 +294,16 @@ export default function Services() {
                     <span className="service-badge">{service.badge}</span>
                   </div>
                   <h3>{service.title}</h3>
-                  <p className="service-desc">Contact us to discuss the scope, availability and quotation for this service.</p>
+                  <p className="service-desc">{getServiceWorkflow(service.title).description}</p>
+                  <div className="service-workflow-preview">
+                    <strong>How RME handles it</strong>
+                    <ol>
+                      {getServiceWorkflow(service.title).steps.map(step => <li key={step}>{step}</li>)}
+                    </ol>
+                    {getServiceWorkflow(service.title).note && (
+                      <p className="service-desc">{getServiceWorkflow(service.title).note}</p>
+                    )}
+                  </div>
                   <div className="service-footer" style={{ justifyContent: 'flex-end' }}>
                     <Link 
                       to={`/dashboard?tab=book&service=${encodeURIComponent(service.title)}`}

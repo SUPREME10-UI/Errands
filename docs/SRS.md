@@ -2,7 +2,7 @@
 
 ## 1. Purpose and scope
 
-Run My Errand is a web application for customers to request errands, staff to process and deliver them, and administrators to manage operations. This specification describes the current implementation and its operational constraints; unresolved business rules are listed at the end.
+Run My Errand is a web application for customers to request service-specific assistance, front desk staff to coordinate assignments, riders to handle requests that require transport, and administrators to manage operations. RME's service categories include personal and lifestyle support, corporate and business support, property coordination, site and project support, documentation assistance, and diaspora support. This specification describes the current implementation and its operational constraints; unresolved business rules are listed at the end.
 
 For setup instructions, application architecture, API routes, and operational guidance, see the [full project documentation](./PROJECT_DOCUMENTATION.md).
 
@@ -18,8 +18,8 @@ For setup instructions, application architecture, API routes, and operational gu
 
 | Role | Main capabilities |
 | --- | --- |
-| Customer (`user`) | Manage own profile, submit errands, view permitted order details and chat, and confirm completed deliveries. |
-| Front desk employee (`employee`) | View and process orders, assign riders, and access staff operations supported by the employee interface. |
+| Customer (`user`) | Manage own profile, submit service-specific requests, view permitted request details and chat, and confirm completed deliveries. |
+| Front desk employee (`employee`) | Review incoming requests, coordinate non-delivery services, assign riders to transport requests, and access staff operations supported by the employee interface. |
 | Rider (`rider`) | View assigned deliveries, update permitted delivery statuses, share location while delivering, and update availability. |
 | Administrator (`admin`) | Manage users, staff, services, orders, contact messages, and staff activity records. |
 
@@ -36,14 +36,17 @@ Authorization is enforced by server-side role checks. A user must not gain eleva
 5. On staff creation, the system shall link the staff profile to a Firebase login and send a password setup link by email. Passwords shall not be stored in or displayed by the application.
 6. Editing a staff profile shall not change the email or staff role associated with its login.
 
-### 4.2 Errand orders
+### 4.2 Service requests
 
-1. Customers shall submit orders with category, pickup and drop-off locations, description, and urgency.
-2. Administrators and employees shall view and manage orders; customers shall only access their own orders.
-3. Administrators shall assign riders and update order status.
-4. Riders shall see orders assigned to their linked profile and make only permitted status transitions.
-5. A customer shall be able to confirm an order as completed only while it is out for delivery.
-6. The system shall retain order creation time and delivery assignment details.
+1. Customers shall select a service category and provide its relevant intake details, instructions, and timing preference.
+2. Service categories shall explain their individual handling process, including scope review, approval, coordination and completion updates as applicable.
+3. Pickup and destination shall be required only when the service includes collection or transport; property, site, documentation, business and diaspora coordination shall accept a relevant service location without requiring a delivery route.
+4. The system shall persist service-specific details with the request and expose them to authorized front desk staff and administrators.
+5. Administrators and employees shall view and manage requests; customers shall only access their own requests.
+6. Administrators and employees shall only assign riders to requests that include a pickup and destination route.
+7. Riders shall see assigned deliveries and make only permitted status transitions.
+8. A customer shall be able to confirm a transport request as completed only while it is out for delivery.
+9. The system shall retain request creation time and any delivery assignment details.
 
 ### 4.3 Delivery location and messaging
 
@@ -76,7 +79,7 @@ The MySQL schema includes:
 
 - `users`: Firebase UID, email, application role, and customer/staff profile fields.
 - `services`: catalogue entries, pricing, and JSON bullet lists.
-- `orders`: customer request, assignment, status, and rider location.
+- `orders`: customer request, JSON service-specific details, optional transport route, assignment, status, and rider location.
 - `riders`: rider and front desk staff profile details.
 - `staff_activity_logs`: staff session and operational audit records.
 - `contact_messages`: enquiries and testimonials.
@@ -107,6 +110,8 @@ Never expose database credentials or Firebase Admin credentials in client-side `
 
 - A configured MySQL server can be reached using `DATABASE_URL`, and schema initialization completes.
 - Customers can create orders and access only their own order information.
+- Customers can submit category-specific requests without pickup/drop-off requirements for coordination-only work.
+- Authorized staff can review the service-specific request details, and courier assignment is limited to transport requests.
 - Administrators can manage services, staff, orders, and contact messages.
 - A newly provisioned staff account receives a Firebase password setup email and can authenticate with its assigned role.
 - Unauthorized role or ownership changes are rejected by the API.

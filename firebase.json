@@ -1,0 +1,11 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Run My Errand",
+        "supportEmail": "info@runmyerrandgh.com"
+      }
+    }
+  }
+}

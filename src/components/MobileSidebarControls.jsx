@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Menu, X } from 'lucide-react';
 
 export default function MobileSidebarControls({ open, onToggle, onClose, sidebarId }) {
   useEffect(() => {
@@ -20,7 +21,7 @@ export default function MobileSidebarControls({ open, onToggle, onClose, sidebar
         aria-controls={sidebarId}
         onClick={onToggle}
       >
-        <span aria-hidden="true">{open ? '×' : '☰'}</span>
+        {open ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
         <span>{open ? 'Close' : 'Menu'}</span>
       </button>
       {open && (
