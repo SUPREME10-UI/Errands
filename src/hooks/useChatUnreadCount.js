@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLatestChatMessages } from '../lib/dbHelper';
+import { chatChannels } from '../lib/chatAuthorization';
 
 const senderTypes = {
   user: 'client',
@@ -8,16 +9,25 @@ const senderTypes = {
   admin: 'admin',
 };
 
+const channelsByRole = {
+  user: [chatChannels.FRONT_DESK, chatChannels.RIDER],
+  rider: [chatChannels.RIDER, chatChannels.ADMIN_RIDER, chatChannels.STAFF_DIRECT],
+  employee: [chatChannels.FRONT_DESK, chatChannels.ADMIN_FRONT_DESK, chatChannels.STAFF_DIRECT],
+  admin: [chatChannels.ADMIN_FRONT_DESK, chatChannels.ADMIN_RIDER, chatChannels.STAFF_DIRECT],
+};
+
 const readMarkers = key => {
   try {
     const stored = JSON.parse(localStorage.getItem(key) || '{}');
     return {
       initialized: Boolean(stored.initialized),
-      byOrder: stored.byOrder && typeof stored.byOrder === 'object' ? stored.byOrder : {},
+      byConversation: stored.byConversation && typeof stored.byConversation === 'object'
+        ? stored.byConversation
+        : {},
     };
   } catch (error) {
     console.error('Unable to read Chat Forum notification state:', error);
-    return { initialized: false, byOrder: {} };
+    return { initialized: false, byConversation: {} };
   }
 };
 
@@ -36,22 +46,29 @@ export default function useChatUnreadCount(role, accountId) {
   const [unreadCount, setUnreadCount] = useState(0);
   const latestMessagesRef = useRef([]);
   const ownSenderType = senderTypes[role];
-  const storageKey = accountId ? `chat-forum-read-v1:${role}:${accountId}` : '';
+  const storageKey = accountId ? `chat-forum-read-v2:${role}:${accountId}` : '';
 
   const refreshUnreadCount = useCallback(async () => {
     if (!storageKey) return;
 
     try {
-      const latestMessages = await getLatestChatMessages();
+      const allowedChannels = channelsByRole[role] || [];
+      const latestMessages = (await getLatestChatMessages()).filter(message => (
+        allowedChannels.includes(message.channel || chatChannels.FRONT_DESK)
+      ));
       latestMessagesRef.current = latestMessages;
       const markers = readMarkers(storageKey);
 
       latestMessages.forEach(message => {
-        const orderId = String(message.orderId);
-        if (!Object.prototype.hasOwnProperty.call(markers.byOrder, orderId)) {
-          markers.byOrder[orderId] = markers.initialized ? null : message.id || null;
-        } else if (message.id && markers.byOrder[orderId] !== message.id && message.senderType === ownSenderType) {
-          markers.byOrder[orderId] = message.id;
+        const key = `${message.orderId}:${message.channel || chatChannels.FRONT_DESK}`;
+        if (!Object.prototype.hasOwnProperty.call(markers.byConversation, key)) {
+          markers.byConversation[key] = markers.initialized ? null : message.id || null;
+        } else if (
+          message.id
+          && markers.byConversation[key] !== message.id
+          && message.senderType === ownSenderType
+        ) {
+          markers.byConversation[key] = message.id;
         }
       });
 
@@ -59,7 +76,8 @@ export default function useChatUnreadCount(role, accountId) {
       saveMarkers(storageKey, markers);
 
       const count = latestMessages.reduce((total, message) => {
-        const lastSeenId = markers.byOrder[String(message.orderId)];
+        const key = `${message.orderId}:${message.channel || chatChannels.FRONT_DESK}`;
+        const lastSeenId = markers.byConversation[key];
         return total + (message.id && message.id !== lastSeenId && message.senderType !== ownSenderType ? 1 : 0);
       }, 0);
       setUnreadCount(count);
@@ -68,18 +86,23 @@ export default function useChatUnreadCount(role, accountId) {
     }
   }, [ownSenderType, storageKey]);
 
-  const markConversationRead = useCallback((orderId, messageId) => {
+  const markConversationRead = useCallback((orderId, channel, messageId) => {
     if (!storageKey || !orderId || !messageId) return;
     const markers = readMarkers(storageKey);
-    if (markers.byOrder[String(orderId)] === messageId) return;
-    markers.byOrder[String(orderId)] = messageId;
+    const key = `${orderId}:${channel || chatChannels.FRONT_DESK}`;
+    if (markers.byConversation[key] === messageId) return;
+    markers.byConversation[key] = messageId;
     latestMessagesRef.current = latestMessagesRef.current.map(message => (
-      String(message.orderId) === String(orderId) ? { ...message, id: messageId } : message
+      String(message.orderId) === String(orderId)
+        && (message.channel || chatChannels.FRONT_DESK) === (channel || chatChannels.FRONT_DESK)
+        ? { ...message, id: messageId }
+        : message
     ));
     saveMarkers(storageKey, markers, true);
 
     const count = latestMessagesRef.current.reduce((total, message) => {
-      const lastSeenId = markers.byOrder[String(message.orderId)];
+      const key = `${message.orderId}:${message.channel || chatChannels.FRONT_DESK}`;
+      const lastSeenId = markers.byConversation[key];
       return total + (message.id && message.id !== lastSeenId && message.senderType !== ownSenderType ? 1 : 0);
     }, 0);
     setUnreadCount(count);

@@ -109,6 +109,7 @@ export default function Employee() {
     try {
       await updateOrder(order.id, {
         status: 'Order Ready',
+        riderId: rider.id,
         riderName: rider.name,
         riderPhone: rider.phone || null,
         riderVehicleType: rider.vehicleType || null,
@@ -231,7 +232,7 @@ export default function Employee() {
           <div>
             <h1>{activeTab === 'overview' ? 'Front Desk Overview' : activeTab === 'orders' ? 'Incoming Orders' : activeTab === 'chat' ? 'Chat Forum' : activeTab === 'dispatch' ? 'Rider Dispatch' : activeTab === 'settings' ? 'Account Settings' : 'Rider Tracking'}</h1>
             <p>{activeTab === 'chat'
-              ? 'Respond to clients and coordinate with assigned riders in shared order conversations.'
+              ? 'Respond to clients and use a separate private channel to message Admin. Client-rider chats remain private.'
               : activeTab === 'tracking'
               ? 'Follow active delivery routes and monitor rider GPS updates as they happen.'
               : activeTab === 'settings'

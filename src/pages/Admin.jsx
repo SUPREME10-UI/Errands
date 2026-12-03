@@ -28,8 +28,9 @@ import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import RiderAssignmentForm from '../components/RiderAssignmentForm';
 import AccountSettings from '../components/AccountSettings';
 import ChatForum from '../components/ChatForum';
+import StaffDirectChat from '../components/StaffDirectChat';
 import useChatUnreadCount from '../hooks/useChatUnreadCount';
-import { auth } from '../firebaseConfig';
+import { useAuth } from '../context/AuthContext';
 import { isDemoMode as isDemo } from '../lib/runtimeMode';
 import { createProfilePictureDataUrl } from '../lib/profilePicture';
 import { normalizeGhanaCardNumber } from '../lib/ghanaCard';
@@ -233,6 +234,7 @@ function OrdersTab({ triggerToast }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalStatus, setModalStatus] = useState('');
   const [modalRider, setModalRider] = useState('');
+  const [modalRiderId, setModalRiderId] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOrder, setConfirmDeleteOrder] = useState(null);
 
@@ -274,7 +276,9 @@ function OrdersTab({ triggerToast }) {
   const openModal = order => {
     setSelectedOrder(order);
     setModalStatus(order.status || 'Pending Assignment');
-    setModalRider(order.riderName || '');
+    const assignedRider = riders.find(rider => String(rider.id) === String(order.riderId || ''));
+    setModalRiderId(assignedRider?.id || '');
+    setModalRider(assignedRider?.name || order.riderName || '');
     setModalRiderPhone(order.riderPhone || '');
     setModalRiderVehicle(order.riderVehicleType || '');
     setModalRiderPlate(order.riderPlate || '');
@@ -282,14 +286,21 @@ function OrdersTab({ triggerToast }) {
     setModalOpen(true);
   };
 
-  const handleSelectCourierPreset = (courierName) => {
-    setModalRider(courierName);
-    const found = riders.find(r => r.name === courierName);
+  const handleSelectCourierPreset = riderId => {
+    const found = riders.find(rider => rider.id === riderId && rider.staffType !== 'employee' && rider.status === 'active');
+    setModalRiderId(found?.id || '');
     if (found) {
+      setModalRider(found.name);
       setModalRiderPhone(found.phone || '');
       setModalRiderVehicle(found.vehicleType || 'Motorcycle');
       setModalRiderPlate(found.plate || '');
       setModalRiderColor(found.color || '');
+    } else {
+      setModalRider('');
+      setModalRiderPhone('');
+      setModalRiderVehicle('');
+      setModalRiderPlate('');
+      setModalRiderColor('');
     }
   };
 
@@ -298,7 +309,8 @@ function OrdersTab({ triggerToast }) {
     setSaving(true);
     try {
       const riderData = hasDeliveryRoute(selectedOrder) ? {
-        riderName: modalRider.trim() || null,
+        riderId: modalRiderId || null,
+        riderName: modalRiderId ? modalRider.trim() || null : null,
         riderPhone: modalRiderPhone.trim() || null,
         riderVehicleType: modalRiderVehicle.trim() || null,
         riderPlate: modalRiderPlate.trim() || null,
@@ -581,15 +593,15 @@ function OrdersTab({ triggerToast }) {
                 </p>
 
                 <div className="form-group" style={{ marginBottom: '1rem' }}>
-                  <label className="form-label">Quick Assign from Registered Team</label>
-                  <Select value={modalRider || 'manual'} onValueChange={v => v !== 'manual' && handleSelectCourierPreset(v)}>
+                  <label className="form-label">Assign Registered Rider</label>
+                  <Select value={modalRiderId || 'unassigned'} onValueChange={handleSelectCourierPreset}>
                     <SelectTrigger className="form-select">
-                      <SelectValue placeholder="Choose an employee..." />
+                      <SelectValue placeholder="Choose a rider..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="manual">-- Select Employee --</SelectItem>
-                      {riders.filter(r => r.staffType !== 'employee' && r.status === 'active').map(r => (
-                        <SelectItem key={r.id} value={r.name}>
+                      <SelectItem value="unassigned">-- Unassigned --</SelectItem>
+                      {riders.filter(r => r.staffType !== 'employee' && (r.status === 'active' || r.id === selectedOrder.riderId)).map(r => (
+                        <SelectItem key={r.id} value={r.id}>
                           {r.name} &mdash; {r.vehicleType} ({r.plate || 'No plate'})
                         </SelectItem>
                       ))}
@@ -597,19 +609,14 @@ function OrdersTab({ triggerToast }) {
                   </Select>
                 </div>
 
-                <div className="form-group" style={{ marginBottom: '1rem' }}>
-                  <label className="form-label">Courier Name</label>
-                  <input className="form-input" placeholder="e.g. Kofi Mensah" value={modalRider} onChange={e => setModalRider(e.target.value)} />
-                </div>
-
                 <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
                   <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
                     <label className="form-label">Phone</label>
-                    <input className="form-input" placeholder="e.g. 0244000000" value={modalRiderPhone} onChange={e => setModalRiderPhone(e.target.value)} />
+                    <input className="form-input" value={modalRiderPhone} readOnly aria-label="Rider phone" />
                   </div>
                   <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
                     <label className="form-label">Vehicle Type</label>
-                    <Select value={modalRiderVehicle || 'none'} onValueChange={v => setModalRiderVehicle(v === 'none' ? '' : v)}>
+                    <Select value={modalRiderVehicle || 'none'} disabled>
                       <SelectTrigger className="form-select">
                         <SelectValue placeholder="Select…" />
                       </SelectTrigger>
@@ -627,11 +634,11 @@ function OrdersTab({ triggerToast }) {
                 <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
                   <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
                     <label className="form-label">Plate Number</label>
-                    <input className="form-input" placeholder="e.g. GW-4521-23" value={modalRiderPlate} onChange={e => setModalRiderPlate(e.target.value)} />
+                    <input className="form-input" value={modalRiderPlate} readOnly aria-label="Rider plate number" />
                   </div>
                   <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
                     <label className="form-label">Vehicle Color</label>
-                    <input className="form-input" placeholder="e.g. Black" value={modalRiderColor} onChange={e => setModalRiderColor(e.target.value)} />
+                    <input className="form-input" value={modalRiderColor} readOnly aria-label="Rider vehicle color" />
                   </div>
                 </div>
               </div>
@@ -796,6 +803,7 @@ function DispatchTab({ triggerToast }) {
     try {
       await updateOrder(order.id, {
         status: 'Assigned',
+        riderId: rider.id,
         riderName: rider.name,
         riderPhone: rider.phone || null,
         riderVehicleType: rider.vehicleType || null,
@@ -1287,10 +1295,11 @@ function ServicesTab({ triggerToast }) {
 /* ═══════════════════════════════════════════════════
    EMPLOYEES / COURIERS MANAGEMENT TAB
 ═══════════════════════════════════════════════════ */
-function EmployeesTab({ triggerToast }) {
+function EmployeesTab({ triggerToast, onConversationRead }) {
   const [riders, setRiders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [chatStaff, setChatStaff] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRider, setEditingRider] = useState(null);
   const [confirmDeleteStaff, setConfirmDeleteStaff] = useState(null);
@@ -1699,6 +1708,15 @@ function EmployeesTab({ triggerToast }) {
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-label={`Chat with ${r.name}`}
+                          title={`Chat with ${r.name}`}
+                          onClick={() => setChatStaff(r)}
+                        >
+                          <RoleNavIcon name="MessageCircle" size={13} />
+                        </button>
                         <button className="btn btn-secondary btn-sm" onClick={() => openEditModal(r)}>
                           <Icon name="Edit" size={13} /> Edit
                         </button>
@@ -1711,6 +1729,38 @@ function EmployeesTab({ triggerToast }) {
           </table>
         </div>
       </div>
+
+      {chatStaff && (
+        <div
+          className="admin-modal-overlay open"
+          role="presentation"
+          onClick={() => setChatStaff(null)}
+        >
+          <div
+            className="admin-modal staff-direct-chat-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Private chat with ${chatStaff.name}`}
+            onClick={event => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="admin-modal-close"
+              aria-label="Close direct staff chat"
+              onClick={() => setChatStaff(null)}
+            >
+              <Icon name="X" size={16} />
+            </button>
+            <StaffDirectChat
+              key={chatStaff.id}
+              role="admin"
+              staff={chatStaff}
+              displayName="Admin"
+              onConversationRead={onConversationRead}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Employee Modal */}
       <div className={`admin-modal-overlay ${modalOpen ? 'open' : ''}`} onClick={closeStaffModal}>
@@ -2860,6 +2910,7 @@ function AuditLogTab() {
    MAIN ADMIN PAGE
 ═══════════════════════════════════════════════════ */
 export default function Admin() {
+  const { currentUser, userData } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [toast, setToast] = useState(null);
   const [contactBadge, setContactBadge] = useState(0);
@@ -2882,7 +2933,7 @@ export default function Admin() {
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
   const { unreadCount: chatUnreadCount, markConversationRead } = useChatUnreadCount(
     'admin',
-    auth.currentUser?.uid || (isDemo ? 'demo-admin' : '')
+    currentUser?.uid || userData?.uid || (isDemo ? 'demo-admin' : '')
   );
 
   const triggerToast = (message, type = 'success') => {
@@ -3067,7 +3118,7 @@ export default function Admin() {
               {activeTab === 'employees' && 'Add front desk employees and riders, and maintain rider dispatch details.'}
               {activeTab === 'activity' && 'Review staff sign-in times, duty changes, dispatch work and delivery durations.'}
               {activeTab === 'users' && 'Review registered accounts and update access where needed.'}
-              {activeTab === 'chat' && 'Join shared order conversations with clients, front desk staff, and assigned riders.'}
+              {activeTab === 'chat' && 'Send private task messages to the front desk or the rider assigned to that task. Client chats remain private.'}
               {activeTab === 'contact' && 'Respond to client enquiries and track follow-up.'}
               {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
@@ -3079,10 +3130,17 @@ export default function Admin() {
         {activeTab === 'dispatch' && <DispatchTab triggerToast={triggerToast} />}
         {activeTab === 'tracking' && <TrackingTab />}
         {activeTab === 'services' && <ServicesTab triggerToast={triggerToast} />}
-        {activeTab === 'employees' && <EmployeesTab triggerToast={triggerToast} />}
+        {activeTab === 'employees' && (
+          <EmployeesTab
+            triggerToast={triggerToast}
+            onConversationRead={markConversationRead}
+          />
+        )}
         {activeTab === 'activity' && <AuditLogTab />}
         {activeTab === 'users' && <UsersTab triggerToast={triggerToast} />}
-        {activeTab === 'chat' && <ChatForum role="admin" displayName="Admin" onConversationRead={markConversationRead} />}
+        {activeTab === 'chat' && (
+          <ChatForum role="admin" displayName="Admin" onConversationRead={markConversationRead} />
+        )}
         {activeTab === 'contact' && <ContactTab triggerToast={triggerToast} setBadgeCount={setContactBadge} />}
         {activeTab === 'settings' && <AccountSettings variant="admin" />}
       </main>

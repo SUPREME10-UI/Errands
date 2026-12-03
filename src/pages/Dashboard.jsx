@@ -734,7 +734,7 @@ export default function Dashboard() {
               {activeTab === 'map' && 'Track active transport requests and courier location updates.'}
               {activeTab === 'book'     && 'Tell us what you need; pickup and drop-off are only requested when transport is involved.'}
               {activeTab === 'history'  && 'Review your previously completed service requests.'}
-              {activeTab === 'chat' && 'Message the front desk before assignment, then continue with your assigned rider in the same shared conversation.'}
+              {activeTab === 'chat' && 'Chat privately with the front desk, then use a separate rider chat after your request is assigned.'}
               {activeTab === 'settings' && 'Manage your profile information, photo, and account security.'}
             </p>
           </div>

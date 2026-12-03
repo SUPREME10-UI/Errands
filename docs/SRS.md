@@ -19,9 +19,9 @@ For setup instructions, application architecture, API routes, and operational gu
 | Role | Main capabilities |
 | --- | --- |
 | Customer (`user`) | Manage own profile, submit service-specific requests, view permitted request details and chat, and confirm completed deliveries. |
-| Front desk employee (`employee`) | Review incoming requests, coordinate non-delivery services, assign riders to transport requests, and access staff operations supported by the employee interface. |
-| Rider (`rider`) | View assigned deliveries, update permitted delivery statuses, share location while delivering, and update availability. |
-| Administrator (`admin`) | Manage users, staff, services, orders, contact messages, and staff activity records. |
+| Front desk employee (`employee`) | Review incoming requests, coordinate non-delivery services, assign riders to transport requests, and use client and internal Admin chats. |
+| Rider (`rider`) | View assigned deliveries, update permitted delivery statuses, share location while delivering, update availability, and use client and internal Admin chats for assigned orders. |
+| Administrator (`admin`) | Manage users, staff, services, orders, contact messages, staff activity records, and internal staff chats without access to client-facing chats. |
 
 Authorization is enforced by server-side role checks. A user must not gain elevated access solely by changing client-side data.
 
@@ -48,12 +48,17 @@ Authorization is enforced by server-side role checks. A user must not gain eleva
 8. A customer shall be able to confirm a transport request as completed only while it is out for delivery.
 9. The system shall retain request creation time and any delivery assignment details.
 
-### 4.3 Delivery location and messaging
+### 4.3 Delivery location and private messaging
 
 1. A rider shall be able to share validated geographic coordinates only for an assigned order that is out for delivery.
 2. Customers and authorized staff shall be able to view delivery location when permitted by their role and order relationship.
-3. Authorized participants shall be able to read and send messages associated with an order.
-4. The system shall stop exposing live location when the order is no longer out for delivery.
+3. Each order shall have separate client-facing Front Desk and Rider channels and staff-only Admin–Front Desk and Admin–Rider channels.
+4. A customer shall be able to chat with the front desk at any time and with the assigned rider only after assignment.
+5. Front desk employees shall access client Front Desk chats and staff-only Admin chats; riders shall access client Rider chats and staff-only Admin chats only for their assigned orders.
+6. Administrators shall access only staff-only Admin chats and shall not read client-facing Front Desk or Rider conversations.
+7. The server shall enforce order/channel permissions and staff-profile participant authorization for every message read and send request.
+8. The system shall stop exposing live location when the order is no longer out for delivery.
+9. Administrators shall be able to start a private direct conversation with an individual Front Desk employee or Rider from the staff roster; only that staff member and administrators may access it.
 
 ### 4.4 Services and enquiries
 
@@ -83,7 +88,8 @@ The MySQL schema includes:
 - `riders`: rider and front desk staff profile details.
 - `staff_activity_logs`: staff session and operational audit records.
 - `contact_messages`: enquiries and testimonials.
-- `chat_messages`: order conversations.
+- `chat_messages`: order messages separated into client-facing Front Desk and Rider channels and staff-only Admin–Front Desk and Admin–Rider channels.
+- `staff_chat_messages`: direct messages between administrators and one individual staff profile, independent of an order.
 
 Tables use InnoDB. The server may add supported legacy columns during startup. This schema initialization does not migrate records from a previous PostgreSQL database.
 
@@ -91,7 +97,7 @@ Tables use InnoDB. The server may add supported legacy columns during startup. T
 
 - Firebase client and Admin SDK configuration is required for authentication and staff account provisioning.
 - `DATABASE_URL` must be a `mysql://` URL. Encode reserved URL characters in credentials.
-- `MYSQL_SSL=true` enables TLS for the MySQL connection; production deployments should use the database provider's recommended TLS configuration.
+- `MYSQL_SSL=true` enables certificate-validated TLS for the MySQL connection and is required for non-local database hosts.
 - SMTP credentials are required for enquiry notifications and staff password setup emails.
 - `APP_URL` configures the destination origin for Firebase password setup.
 
@@ -113,6 +119,8 @@ Never expose database credentials or Firebase Admin credentials in client-side `
 - Customers can submit category-specific requests without pickup/drop-off requirements for coordination-only work.
 - Authorized staff can review the service-specific request details, and courier assignment is limited to transport requests.
 - Administrators can manage services, staff, orders, and contact messages.
+- Administrators and staff can exchange task-specific internal messages without exposing client-facing chats to administrators.
+- Administrators can start private direct chats with individual Front Desk employees and Riders from their roster entries.
 - A newly provisioned staff account receives a Firebase password setup email and can authenticate with its assigned role.
 - Unauthorized role or ownership changes are rejected by the API.
 - Rider delivery status and location actions are recorded and restricted to assigned work.

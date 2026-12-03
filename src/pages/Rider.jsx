@@ -28,6 +28,8 @@ import { useAuth } from '../context/AuthContext';
 import AccountSettings from '../components/AccountSettings';
 import ChatForum from '../components/ChatForum';
 import useChatUnreadCount from '../hooks/useChatUnreadCount';
+import { chatChannels } from '../lib/chatAuthorization';
+import { isRiderAssignedToOrder } from '../lib/riderAuthorization';
 import MobileSidebarControls from '../components/MobileSidebarControls';
 import SidebarCollapseButton from '../components/SidebarCollapseButton';
 import {
@@ -115,9 +117,11 @@ function ChatDialog({ order, riderName, onClose, notify, onConversationRead }) {
 
   const loadMessages = useCallback(async () => {
     try {
-      const messageList = await getMessages(order.id);
+      const messageList = await getMessages(order.id, chatChannels.RIDER);
       setMessages(messageList);
-      if (messageList.length > 0) onConversationRead?.(order.id, messageList[messageList.length - 1].id);
+      if (messageList.length > 0) {
+        onConversationRead?.(order.id, chatChannels.RIDER, messageList[messageList.length - 1].id);
+      }
       setError('');
     } catch (loadError) {
       console.error('Unable to load rider chat:', loadError);
@@ -136,7 +140,7 @@ function ChatDialog({ order, riderName, onClose, notify, onConversationRead }) {
     if (!draft.trim() || sending) return;
     setSending(true);
     try {
-      await sendMessage(order.id, draft.trim(), riderName, 'courier');
+      await sendMessage(order.id, draft.trim(), riderName, 'courier', chatChannels.RIDER);
       setDraft('');
       await loadMessages();
     } catch (sendError) {
@@ -275,9 +279,9 @@ export default function Rider() {
     };
   }, [profile?.id, profile?.hasProfilePicture]);
 
-  const myOrders = useMemo(() => orders.filter(order =>
-    normalizeName(order.riderName) === normalizeName(riderName)
-  ), [orders, riderName]);
+  const myOrders = useMemo(() => profile
+    ? orders.filter(order => isRiderAssignedToOrder(profile, order))
+    : [], [orders, profile]);
   const openOrders = myOrders.filter(order => !['Completed', 'Rejected'].includes(order.status));
   const completedOrders = myOrders.filter(order => order.status === 'Completed');
   const inTransitOrders = openOrders.filter(order => order.status === 'Out for Delivery');
@@ -651,7 +655,7 @@ export default function Rider() {
               {selectedOrder ? (
                 <div className="rider-navigation-layout">
                   <div className="rider-map-column">
-                    <DeliveryMap order={selectedOrder} canShareLocation={normalizeName(selectedOrder.riderName) === normalizeName(riderName)} />
+                    <DeliveryMap order={selectedOrder} canShareLocation={isRiderAssignedToOrder(profile, selectedOrder)} />
                   </div>
                   <aside className="rider-route-card">
                     <div className="rider-route-card-heading">

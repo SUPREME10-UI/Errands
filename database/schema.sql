@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS orders (
   client_email VARCHAR(255),
   user_id VARCHAR(255),
   status VARCHAR(100) DEFAULT 'Pending Assignment',
+  rider_id VARCHAR(255),
   rider_name VARCHAR(255),
   rider_phone VARCHAR(100),
   rider_vehicle_type VARCHAR(100),
@@ -67,10 +68,12 @@ CREATE TABLE IF NOT EXISTS contact_messages (
 CREATE TABLE IF NOT EXISTS chat_messages (
   id VARCHAR(255) PRIMARY KEY,
   order_id VARCHAR(255),
+  `channel` VARCHAR(20) NOT NULL DEFAULT 'frontdesk',
   text TEXT NOT NULL,
   sender_name VARCHAR(255),
   sender_type VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_chat_messages_order_channel_created (order_id, `channel`, created_at),
   CONSTRAINT chat_messages_order_fk
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -89,6 +92,19 @@ CREATE TABLE IF NOT EXISTS riders (
   profile_picture MEDIUMBLOB,
   profile_picture_mime VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS staff_chat_messages (
+  id VARCHAR(255) PRIMARY KEY,
+  staff_id VARCHAR(255) NOT NULL,
+  sender_uid VARCHAR(255) NOT NULL,
+  sender_name VARCHAR(255),
+  sender_type VARCHAR(50) NOT NULL,
+  text TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_staff_chat_messages_staff_created (staff_id, created_at),
+  CONSTRAINT staff_chat_messages_staff_fk
+    FOREIGN KEY (staff_id) REFERENCES riders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS staff_activity_logs (

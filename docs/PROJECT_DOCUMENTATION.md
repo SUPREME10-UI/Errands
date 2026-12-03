@@ -19,10 +19,10 @@ The login screen includes demo shortcuts. In demo mode the client derives a mock
 
 | Role | Main capabilities |
 | --- | --- |
-| Customer (`user`) | Create a profile, submit service-specific requests, view own requests, use the order-scoped Chat Forum, view permitted delivery tracking, and confirm a delivery as complete. |
-| Front desk employee (`employee`) | Review incoming requests, reply to clients in the Chat Forum, start coordination for non-delivery services, assign riders to transport requests, and track active delivery routes. |
-| Rider (`rider`) | View assigned deliveries, use the Chat Forum for assigned orders, accept and progress work, set availability, and share GPS while in transit. |
-| Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, join Chat Forum conversations, manage contact messages, and review the staff activity log. |
+| Customer (`user`) | Create a profile, submit service-specific requests, view own requests, use private Front Desk and assigned Rider chats, view permitted delivery tracking, and confirm a delivery as complete. |
+| Front desk employee (`employee`) | Review incoming requests, reply to clients in private Front Desk chats, privately message admins on task-specific internal channels, start coordination for non-delivery services, assign riders to transport requests, and track active delivery routes. |
+| Rider (`rider`) | View assigned deliveries, privately message clients and admins on separate channels for assigned orders, accept and progress work, set availability, and share GPS while in transit. |
+| Administrator (`admin`) | Manage orders, dispatch, users and roles, front desk/rider profiles, services and prices, contact messages, and staff activity; use internal chats with front desk and assigned riders without access to client-facing chats. |
 
 The frontend redirects users to role-appropriate portals, but the API also checks the Firebase token and the role stored in MySQL. Client-side route protection is not the authorization boundary.
 
@@ -40,6 +40,8 @@ React browser application
 - **Frontend:** React 19, React Router, Vite, CSS, Tailwind utilities, Radix Select, Lucide icons, and Framer Motion.
 - **Backend:** Express 4 in `server.js`, with Joi validation, Helmet headers, rate limiting, `mysql2`, Firebase Admin, and Nodemailer.
 - **Authentication:** Firebase Authentication provides identity. MySQL `users` rows provide the application's role and profile information.
+- **Account identity:** Self-service profile email must match the email claim in the verified Firebase ID token; staff API access also requires the stored staff email to match that identity.
+- **Legacy pages:** Old `.html` login, registration, and dashboard paths redirect to the protected React app. Legacy client-side Firestore scripts have been removed.
 - **Persistence:** MySQL stores operational application data. Demo mode stores sample data in browser storage instead.
 - **Maps:** Delivery route and location views use browser geolocation and Google Maps embeds/directions.
 - **Deployment:** The root Vite build writes to `dist/`. Express serves `dist/` when present, otherwise `public/`. `api/index.js` exports the Express app for Vercel.
@@ -89,10 +91,10 @@ The route table is in `src/App.jsx`. Portals are rendered without the public hea
 | `/privacy`, `/terms` | Public | Legal pages. |
 | `/login`, `/signup`, `/logout` | Public entry points | Sign in, create a customer account, and sign out. |
 | `/book-now` | Public page; sign-in required to submit | Standalone service request form with category-specific intake. |
-| `/dashboard` | Customer | Customer order tracking, map, booking, history, order conversation, and account settings. |
-| `/employee` | Front desk employee | Desk overview, incoming orders, rider dispatch, delivery tracking, and account settings. |
-| `/rider` | Rider | Rider dashboard, assigned deliveries, route/live map, completed work, and account settings. |
-| `/admin` | Administrator | Operations overview, orders, dispatch, tracking, services, staff, activity log, users, contact enquiries, and account settings. |
+| `/dashboard` | Customer | Customer order tracking, map, booking, history, private Front Desk and assigned Rider chats, and account settings. |
+| `/employee` | Front desk employee | Desk overview, incoming orders, private client and Admin chats, rider dispatch, delivery tracking, and account settings. |
+| `/rider` | Rider | Rider dashboard, assigned deliveries, separate private client and Admin chats, route/live map, completed work, and account settings. |
+| `/admin` | Administrator | Operations overview, orders, dispatch, tracking, services, staff, activity log, users, internal task chats, contact enquiries, and account settings. |
 | `/foundation` | Public redirect | Redirects to the foundation section on `/about`. |
 
 ### Customer dashboard
@@ -119,7 +121,7 @@ The admin portal has the following sections:
 - **Front Desk & Riders:** create/edit/delete staff profiles, enter a rider's free-text vehicle type or model, and send password setup links.
 - **Staff Activity Log:** staff sign-ins, duty changes, delivery activity, timestamps, and durations.
 - **Clients & System Users:** view accounts and change roles.
-- **Chat Forum:** join shared order conversations with clients, front desk staff, and assigned riders.
+- **Chat Forum:** customers have separate Front Desk and assigned Rider channels. Employees and riders can open a private direct chat with Admin. Admins can also start private one-to-one chats from each staff roster row; these are separate from task chats. Task channels remain role-restricted, and admins cannot access client-facing chats.
 - **Contact Inquiries:** review, update, publish eligible testimonials, and delete messages.
 - **Settings:** update the administrator's own profile, photo, and password.
 
@@ -137,7 +139,7 @@ The admin portal has the following sections:
 8. The server validates the service-specific details and route requirement, then writes the request and its JSON `service_details` to `orders` with `Pending Assignment`.
 9. Coordination-only requests are reviewed and progressed by front desk staff without courier assignment or delivery tracking.
 10. Requests that require collection or transport include pickup and destination locations and can be dispatched to a rider.
-11. The customer can track request status and use the Chat Forum to communicate with front desk staff and, when assigned, the rider. Customers can confirm completion while a transport request is out for delivery.
+11. The customer can track request status, chat privately with the front desk, and use a separate Rider chat after assignment. Customers can confirm completion while a transport request is out for delivery.
 
 ### Staff provisioning
 
@@ -162,8 +164,9 @@ Typical status values include `Pending Assignment`, `Order Ready`, `Assigned`, `
 - The rider must grant browser location permission. The client samples GPS via the browser Geolocation API and uploads no more often than every 15 seconds while the order is out for delivery.
 - Authorized clients/staff poll location approximately every 10 seconds. A location timestamp is treated as fresh for 60 seconds by the UI.
 - The server only accepts location changes from the rider linked to the active assignment and returns no coordinates after transit ends.
-- The standalone Chat Forum uses one shared conversation per order. The client, front desk, admin, and assigned rider can view and send messages in that order's conversation; a rider only sees conversations for deliveries assigned to them.
-- Chat messages are limited to 2,000 characters. The server checks order access and derives sender role from the authenticated account.
+- Chat uses separate per-order client-facing Front Desk and Rider channels, plus staff-only Admin–Front Desk and Admin–Rider channels. It also provides direct one-to-one Admin chats tied to an individual staff profile rather than a task. Clients can access their Front Desk chat and, after assignment, their Rider chat. Employees can access client Front Desk chats and Admin conversations. Riders can access client and Admin task chats only for their assigned orders, and their direct Admin chat. Admins can access internal staff chats only, never client-facing conversations.
+- Existing courier messages are migrated to the Rider channel; other legacy messages remain in the Front Desk channel.
+- Chat messages are limited to 2,000 characters. The server checks channel and order access and derives sender role from the authenticated account.
 
 ### Staff audit
 
@@ -199,8 +202,8 @@ All paths below are relative to the application origin. Protected endpoints requ
 | `PUT /api/orders/:id/reject` | Admin | Reject an order. |
 | `GET /api/orders/:id/location` | Signed-in user with order access | Read a permitted active delivery location. |
 | `PUT /api/orders/:id/location` | Assigned rider | Write validated GPS coordinates during transit. |
-| `GET /api/orders/:orderId/messages` | Signed-in user with order access | Read an order conversation. |
-| `POST /api/orders/:orderId/messages` | Signed-in user with order access | Send a message. |
+| `GET /api/orders/:orderId/messages?channel=frontdesk\|rider` | Client, front desk, or assigned rider as allowed per channel | Read a private order conversation. |
+| `POST /api/orders/:orderId/messages` | Client, front desk, or assigned rider as allowed per channel | Send a private message; body includes `channel`. |
 | `GET /api/riders` | Staff | List the roster; riders are restricted to their linked profile. |
 | `POST /api/riders` | Admin | Create/update a rider or front desk profile and provision/invite a login when needed. |
 | `GET /api/riders/:id/profile-picture` | Admin or matching staff account | Read the staff member's stored profile photo. |
@@ -230,10 +233,11 @@ The standalone schema is [database/schema.sql](../database/schema.sql). Select/c
 | `orders` | Order ID (primary key), service category, optional pickup/drop-off route, JSON service-specific details, instructions, urgency, client contact, user ID, status, optional rider and vehicle details, GPS coordinates/update time, creation timestamp. |
 | `riders` | Staff ID (primary key), name, email, phone, vehicle/plate/color, availability status, staff type, Ghana Card number, optional profile photo and MIME type, creation timestamp. Both rider and front desk profiles are stored here. |
 | `staff_activity_logs` | Auto-increment activity ID, staff identifiers/contact/type, event and summary, optional order reference, start/end/duration, unique session ID, and heartbeat timestamp. |
+| `staff_chat_messages` | Message ID, staff profile ID, authenticated sender UID/type, text, and timestamp. Messages are private to admins and the individual staff member; deleting that staff profile cascades to its direct messages. |
 | `contact_messages` | Contact identity, request, location/category/date/contact preference, privacy consent, rating, publication/read status, timestamp. |
-| `chat_messages` | Message ID, order ID, body, sender identity/type, timestamp. Deleting an order cascades to its chat messages. |
+| `chat_messages` | Message ID, order ID, channel (`frontdesk`, `rider`, `admin_frontdesk`, or `admin_rider`), body, sender identity/type, timestamp. Deleting an order cascades to its chat messages. |
 
-Other than the chat-to-order foreign key, the current schema does not declare foreign keys for user IDs, rider IDs, or audit order IDs. Staff activity indexes are added by server initialization.
+The schema declares foreign keys from order chats to orders and direct staff chats to staff profiles; it does not declare foreign keys for user IDs or audit order IDs. Staff activity indexes are added by server initialization.
 
 ### Startup schema and seed behavior
 
@@ -250,7 +254,7 @@ Use the repository's root `.env` as the active local configuration. It is exclud
 | Variable | Required/use |
 | --- | --- |
 | `DATABASE_URL` | Required for connected mode. Must be a MySQL URL: `mysql://user:password@host:3306/database`. URL-encode reserved characters in credentials. The database must already exist. |
-| `MYSQL_SSL` | Optional; set to `true` to enable TLS for the MySQL connection. |
+| `MYSQL_SSL` | Set to `true` to enable certificate-validated TLS for MySQL. Required for non-local database hosts; the server will refuse to start without it. |
 | `VITE_FIREBASE_API_KEY` | Required for real Firebase client authentication. If absent or a placeholder, the frontend enters demo mode. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase client configuration. |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase client project ID; also used by Firebase Admin if not taken from the service account. |
@@ -318,7 +322,7 @@ The server begins its HTTP listener independently of asynchronous database initi
 - `VERCEL` prevents the app from creating a long-running listener.
 - `vercel.json` sends API requests to the API function, rewrites client routes to `index.html`, and includes `database/schema.sql` in the function bundle.
 - Configure all required environment values in the Vercel project settings. Do not upload `.env` to source control.
-- Configure MySQL network access/TLS for the deployment environment and verify the function can reach the database.
+- Set `MYSQL_SSL=true` and configure MySQL network access/TLS for the deployment environment. The server validates the TLS certificate and refuses connections to non-local database hosts when TLS is disabled.
 
 ### Traditional Node host
 

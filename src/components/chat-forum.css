@@ -133,6 +133,54 @@
   font-size: 0.72rem;
 }
 
+.staff-direct-chat-person {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0.55rem;
+  padding: 0.8rem 0.65rem;
+  border-radius: 12px;
+  background: rgba(0, 82, 255, 0.08);
+}
+
+.staff-direct-chat-person > span:last-child {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.staff-direct-chat-person strong {
+  overflow: hidden;
+  color: var(--text-main, #0f172a);
+  font-size: 0.83rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staff-direct-chat-person small {
+  color: var(--text-muted, #64748b);
+  font-size: 0.72rem;
+}
+
+.staff-direct-chat.is-compact {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.staff-direct-chat.is-compact .chat-forum-list {
+  display: none;
+}
+
+.staff-direct-chat.is-compact .chat-forum-thread {
+  flex: 1;
+}
+
 .chat-forum-list-state,
 .chat-forum-list-error {
   margin: 1rem;
@@ -185,6 +233,49 @@
   background: var(--bg-light, #f8fafc);
   font-size: 0.72rem;
   text-align: center;
+}
+
+.chat-forum-channel-tabs {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-card, #ffffff);
+}
+
+.chat-forum-channel-tabs button {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 9px;
+  color: var(--text-muted, #64748b);
+  background: var(--bg-card, #ffffff);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-forum-channel-tabs button.is-selected {
+  border-color: rgba(0, 82, 255, 0.3);
+  color: var(--secondary, #0052ff);
+  background: rgba(0, 82, 255, 0.08);
+}
+
+.chat-forum-channel-tabs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.chat-forum-channel-tabs small {
+  font-size: 0.62rem;
+  font-weight: 500;
 }
 
 .chat-forum-messages {

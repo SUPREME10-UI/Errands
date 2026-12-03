@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import mysql from 'mysql2';
 import helmet from 'helmet';
@@ -11,6 +12,10 @@ import Joi from 'joi';
 import admin from 'firebase-admin';
 import { validateServiceRequest } from './src/lib/serviceWorkflows.js';
 import { normalizeGhanaCardNumber } from './src/lib/ghanaCard.js';
+import { isRiderAssignedToOrder } from './src/lib/riderAuthorization.js';
+import { canProvisionStaffAccount } from './src/lib/staffAccountAuthorization.js';
+import { isAccountBoundToFirebaseIdentity } from './src/lib/accountAuthorization.js';
+import { canAccessChatChannel, canAccessStaffDirectChat, chatChannels } from './src/lib/chatAuthorization.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,13 +29,18 @@ const mysqlConfig = databaseUrl
     if (url.protocol !== 'mysql:') {
       throw new Error('DATABASE_URL must use the mysql:// scheme.');
     }
+    const mysqlSslEnabled = process.env.MYSQL_SSL === 'true';
+    const localDatabaseHosts = ['localhost', '127.0.0.1', '::1', '[::1]'];
+    if (!localDatabaseHosts.includes(url.hostname.toLowerCase()) && !mysqlSslEnabled) {
+      throw new Error('MYSQL_SSL=true is required for non-local database connections.');
+    }
     return {
       host: url.hostname,
       port: Number(url.port || 3306),
       user: decodeURIComponent(url.username),
       password: decodeURIComponent(url.password),
       database: decodeURIComponent(url.pathname.replace(/^\//, '')),
-      ssl: process.env.MYSQL_SSL === 'true' ? {} : undefined,
+      ssl: mysqlSslEnabled ? { rejectUnauthorized: true } : undefined,
       flags: ['FOUND_ROWS'],
       waitForConnections: true,
       connectionLimit: 10,
@@ -265,6 +275,10 @@ function requireRoles(...allowedRoles) {
       if (!account || !allowedRoles.includes(account.role)) {
         return res.status(403).json({ error: 'Forbidden' });
       }
+      if (['admin', 'employee', 'rider'].includes(account.role)
+        && !isAccountBoundToFirebaseIdentity(account, req.user)) {
+        return res.status(403).json({ error: 'Account email does not match the authenticated identity.' });
+      }
 
       req.account = account;
       next();
@@ -289,6 +303,44 @@ const normalizeCourierName = name => String(name || '')
   .replace(/\s+/g, ' ')
   .trim()
   .toLowerCase();
+
+async function getLinkedRiderProfile(email) {
+  if (!email) return null;
+  const result = await pool.query(
+    `SELECT id, name, phone, vehicle_type as "vehicleType", plate, color, status
+     FROM riders
+     WHERE lower(email) = lower($1) AND staff_type = 'rider'
+     LIMIT 2`,
+    [email]
+  );
+  return result.rows.length === 1 ? result.rows[0] : null;
+}
+
+async function getStaffDirectChatProfile(req, requestedStaffId) {
+  let result;
+  if (req.account.role === 'admin') {
+    result = await pool.query(
+      `SELECT id, name, staff_type as "staffType"
+       FROM riders
+       WHERE id = $1 AND staff_type IN ('employee', 'rider')`,
+      [requestedStaffId]
+    );
+  } else {
+    if (!['employee', 'rider'].includes(req.account.role) || requestedStaffId !== 'me') return null;
+    result = await pool.query(
+      `SELECT id, name, staff_type as "staffType"
+       FROM riders
+       WHERE lower(email) = lower($1) AND staff_type = $2
+       LIMIT 2`,
+      [req.account.email, req.account.role]
+    );
+    if (result.rows.length !== 1) return null;
+  }
+
+  const profile = result.rows[0];
+  if (!canAccessStaffDirectChat({ role: req.account.role, staffId: profile?.id }, profile)) return null;
+  return profile;
+}
 
 async function getStaffAuditIdentity(req, client = pool) {
   const profileResult = req.account.email
@@ -332,21 +384,8 @@ async function getOrderLocationAccess(user, order) {
   const account = result.rows[0];
   if (!account) return { canView: false, isAssignedCourier: false, role: null };
 
-  const assignedName = normalizeCourierName(order.riderName);
-  let linkedCourierName = '';
-  if (account.role === 'rider' && account.email) {
-    const courierResult = await pool.query(
-      'SELECT name FROM riders WHERE lower(email) = lower($1) LIMIT 2',
-      [account.email]
-    );
-    if (courierResult.rows.length === 1) {
-      linkedCourierName = normalizeCourierName(courierResult.rows[0].name);
-    }
-  }
-  const isAssignedCourier = account.role === 'rider'
-    && Boolean(assignedName)
-    && Boolean(linkedCourierName)
-    && linkedCourierName === assignedName;
+  const linkedCourier = account.role === 'rider' ? await getLinkedRiderProfile(user.email) : null;
+  const isAssignedCourier = account.role === 'rider' && isRiderAssignedToOrder(linkedCourier, order);
 
   return {
     canView: account.role === 'admin' || account.role === 'employee' || isAssignedCourier || order.userId === user.uid,
@@ -505,6 +544,19 @@ async function initDb() {
     await ensureColumn('orders', 'rider_latitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_longitude', 'DOUBLE');
     await ensureColumn('orders', 'rider_location_updated_at', 'TIMESTAMP NULL');
+    await ensureColumn('orders', 'rider_id', 'VARCHAR(255) NULL');
+    await ensureIndex('orders', 'idx_orders_rider_id', 'rider_id');
+    await ensureColumn('chat_messages', 'channel', "VARCHAR(20) NOT NULL DEFAULT 'frontdesk'");
+    await ensureIndex(
+      'chat_messages',
+      'idx_chat_messages_order_channel_created',
+      'order_id, `channel`, created_at'
+    );
+    await pool.query(
+      `UPDATE chat_messages
+       SET \`channel\` = 'rider'
+       WHERE sender_type = 'courier' AND \`channel\` = 'frontdesk'`
+    );
     await ensureColumn('services', 'workflow_config', 'JSON NULL');
     await pool.query(`
       UPDATE orders AS order_record
@@ -528,6 +580,22 @@ async function initDb() {
     await ensureColumn('riders', 'ghana_card_number', 'VARCHAR(20)');
     await ensureColumn('riders', 'profile_picture', 'MEDIUMBLOB');
     await ensureColumn('riders', 'profile_picture_mime', 'VARCHAR(50)');
+    await pool.query(`
+      UPDATE orders order_record
+      JOIN (
+        SELECT MIN(id) as id,
+               LOWER(TRIM(SUBSTRING_INDEX(name, '(', 1))) as normalized_name
+        FROM riders
+        WHERE staff_type = 'rider'
+        GROUP BY LOWER(TRIM(SUBSTRING_INDEX(name, '(', 1)))
+        HAVING COUNT(*) = 1
+      ) rider_profile
+        ON LOWER(TRIM(SUBSTRING_INDEX(order_record.rider_name, '(', 1))) = rider_profile.normalized_name
+      SET order_record.rider_id = rider_profile.id
+      WHERE order_record.rider_id IS NULL
+        AND order_record.rider_name IS NOT NULL
+        AND order_record.rider_name <> ''
+    `);
 
     const legacyUserResult = await pool.query(
       `SELECT name, email FROM users
@@ -1019,6 +1087,9 @@ app.post('/api/users', authLimiter, verifyFirebaseToken, validate(schemas.user),
     if (uid !== req.user.uid) {
       return res.status(403).json({ error: 'You can only create your own account profile.' });
     }
+    if (!isAccountBoundToFirebaseIdentity({ email }, req.user)) {
+      return res.status(403).json({ error: 'Account email must match the authenticated Firebase identity.' });
+    }
 
     await pool.query(
       `INSERT INTO users (uid, email, role, name, phone, address)
@@ -1124,7 +1195,7 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
                           service_details as "serviceDetails",
                           description, urgency, client_name as "clientName", client_phone as "clientPhone",
                           status, created_at as "createdAt",
-                          rider_name as "riderName", rider_phone as "riderPhone",
+                          rider_id as "riderId", rider_name as "riderName", rider_phone as "riderPhone",
                           rider_vehicle_type as "riderVehicleType", rider_plate as "riderPlate",
                           rider_color as "riderColor"`;
     let result;
@@ -1133,7 +1204,7 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
       const fields = `id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
                       service_details as "serviceDetails",
                       description, urgency, client_name as "clientName", client_phone as "clientPhone", client_email as "clientEmail",
-                      user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
+                      user_id as "userId", status, created_at as "createdAt", rider_id as "riderId", rider_name as "riderName",
                       rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
                       rider_plate as "riderPlate", rider_color as "riderColor"`;
       result = userId
@@ -1141,22 +1212,18 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
         : await pool.query(`SELECT ${fields} FROM orders ORDER BY created_at DESC`);
     } else if (req.account.role === 'rider') {
       if (userId) return res.status(403).json({ error: 'Riders cannot access customer order lists.' });
-      const courierResult = req.account.email
-        ? await pool.query('SELECT name FROM riders WHERE lower(email) = lower($1) LIMIT 2', [req.account.email])
-        : { rows: [] };
-      if (courierResult.rows.length !== 1) {
+      const courier = await getLinkedRiderProfile(req.user.email);
+      if (!courier) {
         return res.status(403).json({ error: 'Courier profile is not linked to this rider account.' });
       }
-      const courierName = normalizeCourierName(courierResult.rows[0].name);
-      if (!courierName) return res.status(403).json({ error: 'Courier profile is incomplete.' });
       result = await pool.query(
         `SELECT ${sharedFields}
          FROM orders
-        WHERE LOWER(TRIM(SUBSTRING_INDEX(rider_name, '(', 1))) = $1
+        WHERE rider_id = $1
           AND pickup_location IS NOT NULL AND pickup_location <> ''
           AND dropoff_location IS NOT NULL AND dropoff_location <> ''
          ORDER BY created_at DESC`,
-        [courierName]
+        [courier.id]
       );
     } else {
       if (userId && userId !== req.user.uid) {
@@ -1178,7 +1245,7 @@ app.get('/api/orders', verifyFirebaseToken, requireAuthenticatedAccount, async (
 app.get('/api/orders/:id/location', locationLimiter, verifyFirebaseToken, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT user_id as "userId", rider_name as "riderName", status,
+      `SELECT user_id as "userId", rider_id as "riderId", rider_name as "riderName", status,
               rider_latitude as latitude, rider_longitude as longitude,
               rider_location_updated_at as "updatedAt"
        FROM orders WHERE id = $1`,
@@ -1214,7 +1281,7 @@ app.put('/api/orders/:id/location', locationLimiter, verifyFirebaseToken, async 
     }
 
     const orderResult = await pool.query(
-      `SELECT user_id as "userId", rider_name as "riderName", status
+      `SELECT user_id as "userId", rider_id as "riderId", rider_name as "riderName", status
        FROM orders WHERE id = $1`,
       [req.params.id]
     );
@@ -1234,8 +1301,8 @@ app.put('/api/orders/:id/location', locationLimiter, verifyFirebaseToken, async 
     const updateResult = await pool.query(
       `UPDATE orders
        SET rider_latitude = $1, rider_longitude = $2, rider_location_updated_at = CURRENT_TIMESTAMP
-       WHERE id = $3 AND status = 'Out for Delivery' AND rider_name = $4`,
-      [latitude, longitude, req.params.id, order.riderName]
+       WHERE id = $3 AND status = 'Out for Delivery' AND rider_id = $4`,
+      [latitude, longitude, req.params.id, order.riderId]
     );
     if (updateResult.rowCount === 0) {
       return res.status(409).json({ error: 'Delivery status or assignment changed. Refresh and try again.' });
@@ -1343,9 +1410,15 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
   try {
     const { id } = req.params;
     const body = req.body || {};
-    const { status, riderName, riderPhone, riderVehicleType, riderPlate, riderColor } = body;
+    const { status } = body;
+    const riderIdProvided = Object.prototype.hasOwnProperty.call(body, 'riderId');
+    let riderName = body.riderName;
+    let riderPhone = body.riderPhone;
+    let riderVehicleType = body.riderVehicleType;
+    let riderPlate = body.riderPlate;
+    let riderColor = body.riderColor;
     const existingResult = await pool.query(
-      `SELECT user_id as "userId", status, rider_name as "riderName", category,
+      `SELECT user_id as "userId", status, rider_id as "riderId", rider_name as "riderName", category,
               pickup_location as "pickupLocation", dropoff_location as "dropoffLocation"
        FROM orders WHERE id = $1`,
       [id]
@@ -1353,7 +1426,7 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
     const existingOrder = existingResult.rows[0];
     if (!existingOrder) return res.status(404).json({ error: 'Order not found' });
     const hasDeliveryRoute = Boolean(existingOrder.pickupLocation && existingOrder.dropoffLocation);
-    const includesCourierFields = ['riderName', 'riderPhone', 'riderVehicleType', 'riderPlate', 'riderColor']
+    const includesCourierFields = ['riderId', 'riderName', 'riderPhone', 'riderVehicleType', 'riderPlate', 'riderColor']
       .some(field => Object.prototype.hasOwnProperty.call(body, field));
     if (req.account.role === 'rider' && !hasDeliveryRoute) {
       return res.status(403).json({ error: 'Courier accounts can only update requests that include a delivery route.' });
@@ -1364,6 +1437,9 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
       return res.status(400).json({ error: 'This request is coordinated as a service and cannot be assigned to a courier or moved through delivery statuses.' });
     }
     let courierName = '';
+    let courierId = '';
+    let assignedRiderId = null;
+    let assignRider = false;
 
     if (req.account.role === 'rider') {
       const allowedFields = ['status', 'riderName', 'riderPhone', 'riderVehicleType', 'riderPlate', 'riderColor'];
@@ -1371,16 +1447,14 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
         return res.status(400).json({ error: 'Riders may only update delivery status and courier details.' });
       }
 
-      const courierResult = req.account.email
-        ? await pool.query('SELECT name FROM riders WHERE lower(email) = lower($1) LIMIT 2', [req.account.email])
-        : { rows: [] };
-      if (courierResult.rows.length !== 1) {
+      const courier = await getLinkedRiderProfile(req.user.email);
+      if (!courier) {
         return res.status(403).json({ error: 'Courier profile is not linked to this rider account.' });
       }
-      courierName = normalizeCourierName(courierResult.rows[0].name);
+      courierId = courier.id;
+      courierName = normalizeCourierName(courier.name);
       if (!courierName) return res.status(403).json({ error: 'Courier profile is incomplete.' });
-      const assignedName = normalizeCourierName(existingOrder.riderName);
-      const isAssignedToRider = assignedName === courierName;
+      const isAssignedToRider = String(existingOrder.riderId || '') === String(courierId);
       const nextCourierName = normalizeCourierName(riderName);
       const allowedTransitions = {
         'Pending Assignment': 'Accepted',
@@ -1395,6 +1469,39 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
         || nextCourierName !== courierName) {
         return res.status(403).json({ error: 'You can only update the status of deliveries assigned to you.' });
       }
+    } else if (['admin', 'employee'].includes(req.account.role) && riderIdProvided) {
+      assignRider = true;
+      assignedRiderId = body.riderId || null;
+      if (assignedRiderId) {
+        const riderResult = await pool.query(
+          `SELECT id, name, phone, vehicle_type as "vehicleType", plate, color, status
+           FROM riders
+           WHERE id = $1 AND staff_type = 'rider'
+           LIMIT 1`,
+          [assignedRiderId]
+        );
+        const rider = riderResult.rows[0];
+        const keepingExistingRider = rider && String(rider.id) === String(existingOrder.riderId || '');
+        if (!rider || (rider.status !== 'active' && !keepingExistingRider)) {
+          return res.status(400).json({ error: 'Select an active registered rider for this delivery.' });
+        }
+        assignedRiderId = rider.id;
+        riderName = rider.name;
+        riderPhone = rider.phone || null;
+        riderVehicleType = rider.vehicleType || null;
+        riderPlate = rider.plate || null;
+        riderColor = rider.color || null;
+      } else {
+        riderName = null;
+        riderPhone = null;
+        riderVehicleType = null;
+        riderPlate = null;
+        riderColor = null;
+      }
+    } else if (['admin', 'employee'].includes(req.account.role)
+      && Object.prototype.hasOwnProperty.call(body, 'riderName')
+      && body.riderName) {
+      return res.status(400).json({ error: 'Assign a registered rider profile instead of entering a rider name.' });
     } else if (req.account.role === 'user') {
       if (existingOrder.userId !== req.user.uid
         || existingOrder.status !== 'Out for Delivery'
@@ -1410,26 +1517,27 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
       'riderVehicleType',
       'riderPlate',
       'riderColor'
-    ].map(field => Object.prototype.hasOwnProperty.call(body, field));
+    ].map(field => assignRider || Object.prototype.hasOwnProperty.call(body, field));
 
     auditClient = await pool.connect();
     await auditClient.query('BEGIN');
     const updateResult = await auditClient.query(
       `UPDATE orders SET
          status = COALESCE($1, status),
+         rider_id = CASE WHEN $17 THEN $18 ELSE rider_id END,
          rider_name = CASE WHEN $8 THEN $2 ELSE rider_name END,
          rider_phone = CASE WHEN $9 THEN $3 ELSE rider_phone END,
          rider_vehicle_type = CASE WHEN $10 THEN $4 ELSE rider_vehicle_type END,
          rider_plate = CASE WHEN $11 THEN $5 ELSE rider_plate END,
          rider_color = CASE WHEN $12 THEN $6 ELSE rider_color END,
-         rider_latitude = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_latitude END,
-         rider_longitude = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_longitude END,
-         rider_location_updated_at = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_location_updated_at END
+         rider_latitude = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($17 AND NOT ($18 <=> rider_id)) OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_latitude END,
+         rider_longitude = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($17 AND NOT ($18 <=> rider_id)) OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_longitude END,
+         rider_location_updated_at = CASE WHEN COALESCE($1, status) <> 'Out for Delivery' OR ($17 AND NOT ($18 <=> rider_id)) OR ($8 AND NOT ($2 <=> rider_name)) THEN NULL ELSE rider_location_updated_at END
        WHERE id = $7
          AND (
            $13 <> 'rider'
            OR (
-             LOWER(TRIM(SUBSTRING_INDEX(rider_name, '(', 1))) = $14
+             rider_id = $14
              AND status <=> $15
            )
          )
@@ -1439,8 +1547,8 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
          )`,
       [
         status, riderName, riderPhone, riderVehicleType, riderPlate, riderColor, id,
-        ...fieldsProvided, req.account.role, courierName,
-        existingOrder.status, req.user.uid
+        ...fieldsProvided, req.account.role, courierId,
+        existingOrder.status, req.user.uid, assignRider, assignedRiderId
       ]
     );
 
@@ -1455,7 +1563,7 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
       `SELECT id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
               service_details as "serviceDetails",
               description, urgency, client_name as "clientName", client_email as "clientEmail",
-              user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
+              user_id as "userId", status, created_at as "createdAt", rider_id as "riderId", rider_name as "riderName",
               rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
               rider_plate as "riderPlate", rider_color as "riderColor"
        FROM orders WHERE id = $1`,
@@ -1464,8 +1572,8 @@ app.put('/api/orders/:id', verifyFirebaseToken, requireAuthenticatedAccount, asy
     const updatedOrder = result.rows[0];
     let activity;
     if (req.account.role === 'employee'
-      && updatedOrder.riderName
-      && normalizeCourierName(updatedOrder.riderName) !== normalizeCourierName(existingOrder.riderName)) {
+      && updatedOrder.riderId
+      && String(updatedOrder.riderId) !== String(existingOrder.riderId || '')) {
       activity = {
         eventType: 'delivery_assigned',
         summary: `Assigned delivery to ${updatedOrder.riderName}`,
@@ -1703,50 +1811,163 @@ app.delete('/api/contact-messages/:id', strictLimiter, verifyFirebaseToken, requ
   }
 });
 
+app.get('/api/staff-chats/latest', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
+  try {
+    if (req.account.role === 'user') return res.json([]);
+    let profileFilter = '';
+    let values = [];
+    if (['employee', 'rider'].includes(req.account.role)) {
+      const profile = await getStaffDirectChatProfile(req, 'me');
+      if (!profile) {
+        return res.status(403).json({ error: 'A linked staff profile is required to access direct staff chats.' });
+      }
+      profileFilter = 'r.id = $1';
+      values = [profile.id];
+    }
+
+    const result = await pool.query(
+      `SELECT r.id as "orderId", r.id as "staffId", '${chatChannels.STAFF_DIRECT}' as "channel",
+              latest.id, latest.sender_type as "senderType", latest.created_at as "createdAt"
+       FROM riders r
+       LEFT JOIN staff_chat_messages latest
+         ON latest.staff_id = r.id
+        AND NOT EXISTS (
+          SELECT 1
+          FROM staff_chat_messages newer
+          WHERE newer.staff_id = latest.staff_id
+            AND (newer.created_at > latest.created_at
+              OR (newer.created_at = latest.created_at AND newer.id > latest.id))
+        )
+       WHERE r.staff_type IN ('employee', 'rider') ${profileFilter ? `AND ${profileFilter}` : ''}
+       ORDER BY latest.created_at DESC`,
+      values
+    );
+    res.json(result.rows);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
+app.get('/api/staff-chats/:staffId/messages', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
+  try {
+    const staffProfile = await getStaffDirectChatProfile(req, req.params.staffId);
+    if (!staffProfile) return res.status(403).json({ error: 'You do not have access to this staff conversation.' });
+    const result = await pool.query(
+      `SELECT id, staff_id as "staffId", text, sender_name as "senderName",
+              sender_type as "senderType", created_at as "createdAt"
+       FROM staff_chat_messages
+       WHERE staff_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [staffProfile.id]
+    );
+    res.json({ staffId: staffProfile.id, messages: result.rows });
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
+app.post('/api/staff-chats/:staffId/messages', limiter, verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
+  try {
+    const { text } = req.body || {};
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
+      return res.status(400).json({ error: 'Message text must be between 1 and 2000 characters.' });
+    }
+    const staffProfile = await getStaffDirectChatProfile(req, req.params.staffId);
+    if (!staffProfile) return res.status(403).json({ error: 'You do not have access to this staff conversation.' });
+
+    const senderType = req.account.role === 'admin'
+      ? 'admin'
+      : req.account.role === 'employee'
+        ? 'frontdesk'
+        : 'courier';
+    const id = `staffmsg-${randomUUID()}`;
+    await pool.query(
+      `INSERT INTO staff_chat_messages
+        (id, staff_id, sender_uid, sender_name, sender_type, text, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        id,
+        staffProfile.id,
+        req.user.uid,
+        req.account.name || req.account.email,
+        senderType,
+        text.trim(),
+        new Date().toISOString(),
+      ]
+    );
+    const result = await pool.query(
+      `SELECT id, staff_id as "staffId", text, sender_name as "senderName",
+              sender_type as "senderType", created_at as "createdAt"
+       FROM staff_chat_messages
+       WHERE id = $1`,
+      [id]
+    );
+    res.json(result.rows[0]);
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
 // Latest message metadata for each conversation the current account may access.
 app.get('/api/chat/latest', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
   try {
     let orderFilter = '';
+    let channelFilter = '';
     let values = [];
 
     if (req.account.role === 'user') {
-      orderFilter = 'WHERE o.user_id = $1';
+      orderFilter = 'o.user_id = $1';
+      channelFilter = `(channels.chat_channel = '${chatChannels.FRONT_DESK}'
+        OR (channels.chat_channel = '${chatChannels.RIDER}' AND o.rider_id IS NOT NULL))`;
       values = [req.user.uid];
     } else if (req.account.role === 'rider') {
-      if (!req.account.email) {
-        return res.status(403).json({ error: 'Courier profile is not linked to this rider account.' });
-      }
-      const riderResult = await pool.query(
-        'SELECT name FROM riders WHERE lower(email) = lower($1) ORDER BY created_at DESC LIMIT 2',
-        [req.account.email]
-      );
-      if (riderResult.rows.length !== 1) {
+      const rider = await getLinkedRiderProfile(req.user.email);
+      if (!rider) {
         return res.status(403).json({ error: 'A single courier profile must be linked to this rider account.' });
       }
-      const courierName = normalizeCourierName(riderResult.rows[0].name);
-      if (!courierName) return res.status(403).json({ error: 'Courier profile is incomplete.' });
-      orderFilter = `WHERE LOWER(TRIM(SUBSTRING_INDEX(o.rider_name, '(', 1))) = $1
+      orderFilter = `o.rider_id = $1
         AND o.pickup_location IS NOT NULL AND o.pickup_location <> ''
         AND o.dropoff_location IS NOT NULL AND o.dropoff_location <> ''`;
-      values = [courierName];
-    } else if (!['admin', 'employee'].includes(req.account.role)) {
-      return res.status(403).json({ error: 'This account cannot view Chat Forum conversations.' });
+      channelFilter = `(channels.chat_channel = '${chatChannels.RIDER}'
+        OR channels.chat_channel = '${chatChannels.ADMIN_RIDER}')`;
+      values = [rider.id];
+    } else if (req.account.role === 'employee') {
+      orderFilter = '1 = 1';
+      channelFilter = `(channels.chat_channel = '${chatChannels.FRONT_DESK}'
+        OR channels.chat_channel = '${chatChannels.ADMIN_FRONT_DESK}')`;
+    } else if (req.account.role === 'admin') {
+      orderFilter = '1 = 1';
+      channelFilter = `(channels.chat_channel = '${chatChannels.ADMIN_FRONT_DESK}'
+        OR (channels.chat_channel = '${chatChannels.ADMIN_RIDER}' AND o.rider_id IS NOT NULL))`;
+    } else {
+      return res.status(403).json({ error: 'This account cannot view private chat conversations.' });
     }
 
     const result = await pool.query(
-      `SELECT o.id as "orderId", latest.id,
+      `SELECT o.id as "orderId", channels.chat_channel as "channel", latest.id,
               latest.sender_type as "senderType", latest.created_at as "createdAt"
        FROM orders o
+       CROSS JOIN (
+         SELECT '${chatChannels.FRONT_DESK}' as chat_channel
+         UNION ALL
+         SELECT '${chatChannels.RIDER}'
+         UNION ALL
+         SELECT '${chatChannels.ADMIN_FRONT_DESK}'
+         UNION ALL
+         SELECT '${chatChannels.ADMIN_RIDER}'
+       ) channels
        LEFT JOIN chat_messages latest
          ON latest.order_id = o.id
+        AND latest.\`channel\` = channels.chat_channel
         AND NOT EXISTS (
           SELECT 1
           FROM chat_messages newer
           WHERE newer.order_id = latest.order_id
+            AND newer.\`channel\` = latest.\`channel\`
             AND (newer.created_at > latest.created_at
               OR (newer.created_at = latest.created_at AND newer.id > latest.id))
         )
-       ${orderFilter}
+       WHERE ${orderFilter} AND ${channelFilter}
        ORDER BY latest.created_at DESC`,
       values
     );
@@ -1760,18 +1981,29 @@ app.get('/api/chat/latest', verifyFirebaseToken, requireAuthenticatedAccount, as
 app.get('/api/orders/:orderId/messages', verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
   try {
     const { orderId } = req.params;
+    const channel = req.query.channel || chatChannels.FRONT_DESK;
+    if (!Object.values(chatChannels).includes(channel)) {
+      return res.status(400).json({ error: 'Invalid chat channel.' });
+    }
+
     const orderResult = await pool.query(
-      'SELECT user_id as "userId", rider_name as "riderName" FROM orders WHERE id = $1',
+      'SELECT user_id as "userId", rider_id as "riderId", rider_name as "riderName" FROM orders WHERE id = $1',
       [orderId]
     );
     if (orderResult.rows.length === 0) return res.status(404).json({ error: 'Order not found' });
-    const access = await getOrderLocationAccess(req.user, orderResult.rows[0]);
-    if (!access.canView) return res.status(403).json({ error: 'You do not have access to this conversation.' });
+    const rider = req.account.role === 'rider' ? await getLinkedRiderProfile(req.user.email) : null;
+    if (!canAccessChatChannel({
+      role: req.account.role,
+      uid: req.user.uid,
+      riderId: rider?.id
+    }, orderResult.rows[0], channel)) {
+      return res.status(403).json({ error: 'You do not have access to this private conversation.' });
+    }
 
     const result = await pool.query(
-      `SELECT id, order_id as "orderId", text, sender_name as "senderName", sender_type as "senderType", created_at as "createdAt"
-       FROM chat_messages WHERE order_id = $1 ORDER BY created_at ASC, id ASC`,
-      [orderId]
+      `SELECT id, order_id as "orderId", \`channel\` as "channel", text, sender_name as "senderName", sender_type as "senderType", created_at as "createdAt"
+       FROM chat_messages WHERE order_id = $1 AND \`channel\` = $2 ORDER BY created_at ASC, id ASC`,
+      [orderId, channel]
     );
     res.json(result.rows);
   } catch (error) {
@@ -1782,10 +2014,13 @@ app.get('/api/orders/:orderId/messages', verifyFirebaseToken, requireAuthenticat
 app.post('/api/orders/:orderId/messages', limiter, verifyFirebaseToken, requireAuthenticatedAccount, async (req, res) => {
   try {
     const { orderId } = req.params;
-    const { text } = req.body || {};
+    const { text, channel = chatChannels.FRONT_DESK } = req.body || {};
     
     if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
       return res.status(400).json({ error: 'Message text must be between 1 and 2000 characters.' });
+    }
+    if (!Object.values(chatChannels).includes(channel)) {
+      return res.status(400).json({ error: 'Invalid chat channel.' });
     }
     
     if (!/^order-/.test(orderId)) {
@@ -1793,12 +2028,18 @@ app.post('/api/orders/:orderId/messages', limiter, verifyFirebaseToken, requireA
     }
 
     const orderResult = await pool.query(
-      'SELECT user_id as "userId", rider_name as "riderName" FROM orders WHERE id = $1',
+      'SELECT user_id as "userId", rider_id as "riderId", rider_name as "riderName" FROM orders WHERE id = $1',
       [orderId]
     );
     if (orderResult.rows.length === 0) return res.status(404).json({ error: 'Order not found' });
-    const access = await getOrderLocationAccess(req.user, orderResult.rows[0]);
-    if (!access.canView) return res.status(403).json({ error: 'You do not have access to this conversation.' });
+    const rider = req.account.role === 'rider' ? await getLinkedRiderProfile(req.user.email) : null;
+    if (!canAccessChatChannel({
+      role: req.account.role,
+      uid: req.user.uid,
+      riderId: rider?.id
+    }, orderResult.rows[0], channel)) {
+      return res.status(403).json({ error: 'You do not have access to this private conversation.' });
+    }
     
     const id = `chatmsg-${Date.now()}`;
     const senderType = req.account.role === 'admin'
@@ -1809,12 +2050,12 @@ app.post('/api/orders/:orderId/messages', limiter, verifyFirebaseToken, requireA
           ? 'frontdesk'
           : 'client';
     await pool.query(
-      `INSERT INTO chat_messages (id, order_id, text, sender_name, sender_type, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [id, orderId, text.trim(), req.account.name || req.user.name || req.account.email, senderType, new Date().toISOString()]
+      `INSERT INTO chat_messages (id, order_id, \`channel\`, text, sender_name, sender_type, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, orderId, channel, text.trim(), req.account.name || req.user.name || req.account.email, senderType, new Date().toISOString()]
     );
     const result = await pool.query(
-      `SELECT id, order_id as "orderId", text, sender_name as "senderName",
+      `SELECT id, order_id as "orderId", \`channel\` as "channel", text, sender_name as "senderName",
               sender_type as "senderType", created_at as "createdAt"
        FROM chat_messages WHERE id = $1`,
       [id]
@@ -2032,6 +2273,14 @@ app.post('/api/riders', strictLimiter, verifyFirebaseToken, requireAdmin, async 
         error.statusCode = 409;
         throw error;
       }
+      if (!canProvisionStaffAccount({
+        emailVerified: authUser.emailVerified,
+        createdDuringInvitation: Boolean(createdAuthUid)
+      })) {
+        const error = new Error('Verify this email address before assigning it to a staff profile.');
+        error.statusCode = 409;
+        throw error;
+      }
       if (existingUserProfiles.rows.length > 0
         && !existingUserProfiles.rows.some(profile => profile.uid === authUser.uid)) {
         const error = new Error('This email is already linked to a different account profile.');
@@ -2179,6 +2428,18 @@ app.post('/api/riders/:id/password-setup', strictLimiter, verifyFirebaseToken, r
       error.statusCode = 409;
       throw error;
     }
+    const alreadyProvisionedStaff = existingUserProfiles.rows.some(
+      profile => profile.uid === authUser.uid && profile.role === staffRole
+    );
+    if (!canProvisionStaffAccount({
+      emailVerified: authUser.emailVerified,
+      createdDuringInvitation: Boolean(createdAuthUid),
+      alreadyProvisionedStaff
+    })) {
+      const error = new Error('Verify this email address before setting up a staff login.');
+      error.statusCode = 409;
+      throw error;
+    }
     if (existingUserProfiles.rows.length > 0
       && !existingUserProfiles.rows.some(profile => profile.uid === authUser.uid)) {
       const error = new Error('This email is already linked to a different account profile.');
@@ -2260,7 +2521,9 @@ app.delete('/api/riders/:id', strictLimiter, verifyFirebaseToken, requireAdmin, 
 app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { riderName, riderPhone, riderVehicleType, riderPlate, riderColor } = req.body;
+    const body = req.body || {};
+    const hasRiderId = Object.prototype.hasOwnProperty.call(body, 'riderId');
+    let rider = null;
 
     // Validate input
     if (!id || !/^order-/.test(id)) {
@@ -2275,17 +2538,37 @@ app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAd
     if (!routeResult.rows[0].pickupLocation || !routeResult.rows[0].dropoffLocation) {
       return res.status(400).json({ error: 'This request is coordinated as a service and does not use courier dispatch.' });
     }
+    if (!hasRiderId && body.riderName) {
+      return res.status(400).json({ error: 'Assign a registered rider profile instead of entering a rider name.' });
+    }
+    if (hasRiderId && body.riderId) {
+      const riderResult = await pool.query(
+        `SELECT id, name, phone, vehicle_type as "vehicleType", plate, color, status
+         FROM riders
+         WHERE id = $1 AND staff_type = 'rider'
+         LIMIT 1`,
+        [body.riderId]
+      );
+      rider = riderResult.rows[0];
+      if (!rider || rider.status !== 'active') {
+        return res.status(400).json({ error: 'Select an active registered rider for this delivery.' });
+      }
+    }
 
     const updateResult = await pool.query(
       `UPDATE orders SET
          status = 'Assigned',
-         rider_name = COALESCE($1, rider_name),
-         rider_phone = COALESCE($2, rider_phone),
-         rider_vehicle_type = COALESCE($3, rider_vehicle_type),
-         rider_plate = COALESCE($4, rider_plate),
-         rider_color = COALESCE($5, rider_color)
-       WHERE id = $6`,
-      [riderName || null, riderPhone || null, riderVehicleType || null, riderPlate || null, riderColor || null, id]
+         rider_id = CASE WHEN $1 THEN $2 ELSE rider_id END,
+         rider_name = CASE WHEN $1 THEN $3 ELSE rider_name END,
+         rider_phone = CASE WHEN $1 THEN $4 ELSE rider_phone END,
+         rider_vehicle_type = CASE WHEN $1 THEN $5 ELSE rider_vehicle_type END,
+         rider_plate = CASE WHEN $1 THEN $6 ELSE rider_plate END,
+         rider_color = CASE WHEN $1 THEN $7 ELSE rider_color END
+       WHERE id = $8`,
+      [
+        hasRiderId, rider?.id || null, rider?.name || null, rider?.phone || null,
+        rider?.vehicleType || null, rider?.plate || null, rider?.color || null, id
+      ]
     );
 
     if (updateResult.rowCount === 0) {
@@ -2296,7 +2579,7 @@ app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAd
       `SELECT id, category, pickup_location as "pickupLocation", dropoff_location as "dropoffLocation",
               service_details as "serviceDetails",
               description, urgency, client_name as "clientName", client_email as "clientEmail",
-              user_id as "userId", status, created_at as "createdAt", rider_name as "riderName",
+              user_id as "userId", status, created_at as "createdAt", rider_id as "riderId", rider_name as "riderName",
               rider_phone as "riderPhone", rider_vehicle_type as "riderVehicleType",
               rider_plate as "riderPlate", rider_color as "riderColor"
        FROM orders WHERE id = $1`,
@@ -2307,7 +2590,7 @@ app.put('/api/orders/:id/approve', strictLimiter, verifyFirebaseToken, requireAd
       to: order.clientEmail,
       subject: `Errand ${order.id} Approved`,
       html: `<p>Your errand <strong>${escapeHtml(order.id)}</strong> has been approved.</p>
-        <p>Rider assigned: <strong>${escapeHtml(order.riderName || riderName || 'TBD')}</strong></p>
+        <p>Rider assigned: <strong>${escapeHtml(order.riderName || 'TBD')}</strong></p>
         <p>Expected arrival: Soon.</p>`
     });
 

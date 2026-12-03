@@ -311,6 +311,20 @@
   animation: none;
 }
 
+.staff-direct-chat-modal {
+  width: min(980px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  overflow: hidden;
+}
+
+.staff-direct-chat-modal .chat-forum {
+  min-height: min(680px, calc(100vh - 2rem));
+  border: 0;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
 .staff-form-modal {
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
