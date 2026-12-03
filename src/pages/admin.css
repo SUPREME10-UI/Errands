@@ -217,6 +217,27 @@
   box-shadow: 0 1px 2px rgba(24, 39, 57, 0.035);
 }
 
+.admin-wrapper .service-item-card-top {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.admin-wrapper .service-item-card-top > div:nth-child(2) {
+  min-width: 0;
+}
+
+.admin-wrapper .service-item-card-top h3 {
+  overflow-wrap: anywhere;
+}
+
+.admin-wrapper .service-item-card-top .action-group {
+  grid-column: 2;
+  justify-self: end;
+  gap: 0.25rem;
+}
+
 .admin-wrapper .service-item-card:hover {
   transform: none;
   box-shadow: 0 4px 12px rgba(24, 39, 57, 0.05);
