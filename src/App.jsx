@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -7,22 +7,46 @@ import Footer from './components/Footer';
 import Splash from './components/Splash';
 import ProtectedRoute from './components/ProtectedRoute';
 
-// Pages
-import Home from './pages/Home';
-import About from './pages/About';
-import Services from './pages/Services';
-import Contact from './pages/Contact';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import Dashboard from './pages/Dashboard';
-import Admin from './pages/Admin';
-import Privacy from './pages/Privacy';
-import Terms from './pages/Terms';
-import BookNow from './pages/BookNow';
-import Employee from './pages/Employee';
-import Rider from './pages/Rider';
-import Logout from './pages/Logout';
-import Testimonials from './pages/Testimonials';
+const Home = lazy(() => import('./pages/Home'));
+const About = lazy(() => import('./pages/About'));
+const Services = lazy(() => import('./pages/Services'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Admin = lazy(() => import('./pages/Admin'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const Terms = lazy(() => import('./pages/Terms'));
+const BookNow = lazy(() => import('./pages/BookNow'));
+const Employee = lazy(() => import('./pages/Employee'));
+const Rider = lazy(() => import('./pages/Rider'));
+const Logout = lazy(() => import('./pages/Logout'));
+const Testimonials = lazy(() => import('./pages/Testimonials'));
+
+class PageLoadBoundary extends Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('Unable to load the requested page:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div role="alert" style={{ padding: '2rem', textAlign: 'center' }}>
+          <p>We could not load this page. Check your connection and try again.</p>
+          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
 
 const pageMetadata = {
   '/': {
@@ -116,56 +140,54 @@ const AppContent = ({ splashComplete }) => {
             ease: [0.25, 0.1, 0.25, 1]
           }}
         >
-          <Routes>
-            <Route
-              path="/"
-              element={isMobileViewport && splashComplete
-                ? <Navigate to={currentUser ? '/dashboard' : '/login'} replace />
-                : <Home />}
-            />
-            <Route path="/about" element={<About />} />
-            <Route path="/services" element={<Services />} />
-            <Route path="/foundation" element={<Navigate to="/about#rme-foundation" replace />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/logout" element={<Logout />} />
-            <Route path="/book-now" element={<BookNow />} />
+          <PageLoadBoundary key={location.pathname}>
+            <Suspense fallback={<div role="status" style={{ minHeight: '40vh', display: 'grid', placeItems: 'center' }}>Loading page…</div>}>
+              <Routes>
+                <Route
+                  path="/"
+                  element={isMobileViewport && splashComplete
+                    ? <Navigate to={currentUser ? '/dashboard' : '/login'} replace />
+                    : <Home />}
+                />
+                <Route path="/about" element={<About />} />
+                <Route path="/services" element={<Services />} />
+                <Route path="/foundation" element={<Navigate to="/about#rme-foundation" replace />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/signup" element={<Signup />} />
+                <Route path="/logout" element={<Logout />} />
+                <Route path="/book-now" element={<BookNow />} />
 
-            {/* Protected Client Dashboard */}
-            <Route path="/dashboard" element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            } />
+                {/* Protected portal routes */}
+                <Route path="/dashboard" element={
+                  <ProtectedRoute>
+                    <Dashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/admin" element={
+                  <ProtectedRoute adminOnly={true}>
+                    <Admin />
+                  </ProtectedRoute>
+                } />
+                <Route path="/employee" element={
+                  <ProtectedRoute employeeOnly={true}>
+                    <Employee />
+                  </ProtectedRoute>
+                } />
+                <Route path="/rider" element={
+                  <ProtectedRoute riderOnly={true}>
+                    <Rider />
+                  </ProtectedRoute>
+                } />
 
-            {/* Protected Admin CMS Dashboard */}
-            <Route path="/admin" element={
-              <ProtectedRoute adminOnly={true}>
-                <Admin />
-              </ProtectedRoute>
-            } />
-
-            {/* Protected Employee Operations Portal */}
-            <Route path="/employee" element={
-              <ProtectedRoute employeeOnly={true}>
-                <Employee />
-              </ProtectedRoute>
-            } />
-
-            {/* Protected Rider Operations Portal */}
-            <Route path="/rider" element={
-              <ProtectedRoute riderOnly={true}>
-                <Rider />
-              </ProtectedRoute>
-            } />
-
-            {/* Legal Pages */}
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/testimonials" element={<Testimonials />} />
-            <Route path="*" element={<NavigateToHome />} />
-          </Routes>
+                {/* Legal and public pages */}
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/terms" element={<Terms />} />
+                <Route path="/testimonials" element={<Testimonials />} />
+                <Route path="*" element={<NavigateToHome />} />
+              </Routes>
+            </Suspense>
+          </PageLoadBoundary>
         </motion.div>
       </main>
       {!isPortal && !isAuthPage && <Footer />}

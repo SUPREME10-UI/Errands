@@ -255,6 +255,8 @@ Use the repository's root `.env` as the active local configuration. It is exclud
 | --- | --- |
 | `DATABASE_URL` | Required for connected mode. Must be a MySQL URL: `mysql://user:password@host:3306/database`. URL-encode reserved characters in credentials. The database must already exist. |
 | `MYSQL_SSL` | Set to `true` to enable certificate-validated TLS for MySQL. Required for non-local database hosts; the server will refuse to start without it. |
+| `MYSQL_CONNECTION_LIMIT` | Optional maximum MySQL connections per server instance; defaults to `10`. Set this with the database connection budget and expected instance count in mind. |
+| `MYSQL_QUEUE_LIMIT` | Optional maximum queued MySQL requests per server instance; defaults to `100` to avoid an unbounded in-process queue. |
 | `VITE_FIREBASE_API_KEY` | Required for real Firebase client authentication. If absent or a placeholder, the frontend enters demo mode. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase client configuration. |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase client project ID; also used by Firebase Admin if not taken from the service account. |
@@ -340,6 +342,7 @@ Open `database/schema.sql` in MySQL Workbench or another MySQL client, select th
 - Helmet sets HTTP security headers and a Content Security Policy; the policy permits the Google Maps frames required by delivery maps.
 - The API validates selected request bodies with Joi and checks Firebase bearer tokens and database roles.
 - General API rate limiting is configured at 100 requests per 15 minutes; sensitive endpoints, authentication attempts, contact submissions, and location updates use additional limits.
+- MySQL connection pools and in-memory rate-limit stores are per server instance. Multi-instance production deployments need a shared rate-limit store and a total database connection budget; these settings alone do not establish capacity for a particular concurrent-user target.
 - JSON and URL-encoded request bodies are limited to 10 MB.
 - Staff photos are restricted to JPEG, PNG, or WebP, capped at 1 MB after browser processing, and served only to admins or the staff account matching the profile email.
 - Staff setup uses Firebase password reset links. Passwords are not stored in MySQL.

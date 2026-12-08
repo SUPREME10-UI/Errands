@@ -23,6 +23,14 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 const databaseUrl = process.env.DATABASE_URL;
+const parsePositiveInteger = (value, fallback, settingName) => {
+  if (value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new Error(`${settingName} must be a positive integer.`);
+  }
+  return parsed;
+};
 const mysqlConfig = databaseUrl
   ? (() => {
     const url = new URL(databaseUrl);
@@ -43,8 +51,8 @@ const mysqlConfig = databaseUrl
       ssl: mysqlSslEnabled ? { rejectUnauthorized: true } : undefined,
       flags: ['FOUND_ROWS'],
       waitForConnections: true,
-      connectionLimit: 10,
-      queueLimit: 0
+      connectionLimit: parsePositiveInteger(process.env.MYSQL_CONNECTION_LIMIT, 10, 'MYSQL_CONNECTION_LIMIT'),
+      queueLimit: parsePositiveInteger(process.env.MYSQL_QUEUE_LIMIT, 100, 'MYSQL_QUEUE_LIMIT')
     };
   })()
   : null;
@@ -1721,7 +1729,7 @@ app.post('/api/contact-messages', contactLimiter, validate(schemas.contactMessag
     );
     const savedMessage = await pool.query('SELECT id FROM contact_messages WHERE id = $1', [id]);
 
-    let emailNotificationSent = true;
+    let emailNotificationSent = false;
     if (process.env.SMTP_USER && process.env.SMTP_PASS) {
       try {
         await transporter.sendMail({
@@ -1748,13 +1756,11 @@ app.post('/api/contact-messages', contactLimiter, validate(schemas.contactMessag
             `Privacy consent: ${privacyConsent ? 'Yes' : 'No'}`
           ].join('\n')
         });
+        emailNotificationSent = true;
       } catch (error) {
-        if (!isClientTestimonial) throw error;
-        emailNotificationSent = false;
-        console.error('Testimonial was saved, but its email notification failed:', error);
+        console.error('Contact message was saved, but its email notification failed:', error);
       }
     } else {
-      emailNotificationSent = false;
       console.warn('Testimonial was saved, but its email notification was skipped because SMTP is not configured.');
     }
 

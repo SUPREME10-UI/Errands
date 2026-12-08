@@ -8,12 +8,15 @@
 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="refresh" content="0;url=/contact">
   <title>Contact Support | Run My Errand - Accra Concierge & Logistics</title>
   <meta name="description" content="Reach our verified operations team. Send direct WhatsApp inquiries, view Airport office maps, submit general tickets, and check business hours.">
   <link rel="stylesheet" href="/css/main.css">
   <link rel="stylesheet" href="/css/contact.css">
 </head>
 <body>
+  <noscript><p>This contact page has moved. <a href="/contact">Open the current contact form</a>.</p></noscript>
+  <script>window.location.replace('/contact');</script>
 
   <!-- Splash Screen Loading Overlay -->
   <div id="splash-screen">
@@ -267,36 +270,7 @@
 
   <script type="module" src="/js/main.js"></script>
   <script>
-    // Handle form submissions to Node backend
-    document.getElementById('contact-submission-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-
-      const name = document.getElementById('contact-name').value;
-      const email = document.getElementById('contact-email').value;
-      const phone = document.getElementById('contact-phone').value;
-      const subject = document.getElementById('contact-subject').value;
-      const message = document.getElementById('contact-message').value;
-
-      const data = { name, email, phone, subject, message };
-
-      fetch('/api/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      })
-      .then(res => {
-        if (!res.ok) throw new Error("Contact submit failed.");
-        return res.json();
-      })
-      .then(result => {
-        showToast("Support ticket submitted! We'll reply within 60 mins.", "success");
-        document.getElementById('contact-submission-form').reset();
-      })
-      .catch(err => {
-        console.error(err);
-        showToast("Error submitting contact ticket. Please retry.", "danger");
-      });
-    });
+    window.location.replace('/contact');
   </script>
 </body>
 </html>

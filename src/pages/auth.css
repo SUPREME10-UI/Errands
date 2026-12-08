@@ -65,13 +65,11 @@
 .auth-container:not(.auth-signup-container) .auth-card {
   max-width: 370px;
   padding: 0.7rem 1.25rem 0.75rem;
-  transform: translateY(-2rem);
 }
 
 .auth-container:not(.auth-signup-container) {
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 [data-theme="dark"] .auth-card {
@@ -163,7 +161,7 @@
   border-radius: var(--radius-sm, 8px);
   background: #ffffff;
   color: var(--text-main, #0f172a);
-  font-size: 0.8rem;
+  font-size: 1rem;
   font-family: var(--font-body, inherit);
   transition: border-color 0.2s, box-shadow 0.2s;
   box-sizing: border-box;
@@ -335,9 +333,8 @@
   }
 
   .auth-container:not(.auth-signup-container) {
-    height: auto;
     min-height: 100vh;
-    min-height: 100svh;
+    min-height: 100dvh;
     align-items: center;
     justify-content: center;
     overflow-y: auto;
@@ -345,7 +342,6 @@
   }
 
   .auth-container:not(.auth-signup-container) .auth-card {
-    transform: none;
     padding: 1rem;
   }
 
@@ -387,7 +383,7 @@
 
 .auth-signup-container .form-input {
   padding: 0.52rem 0.75rem;
-  font-size: 0.85rem;
+  font-size: 1rem;
 }
 
 .auth-signup-container .auth-submit-btn {
@@ -435,7 +431,6 @@
   .auth-container:not(.auth-signup-container) .auth-card {
     padding-top: 0.5rem;
     padding-bottom: 0.5rem;
-    transform: translateY(-1.5rem);
   }
 
   .auth-container:not(.auth-signup-container) .auth-header img {

@@ -186,11 +186,14 @@ export default function Contact() {
         throw new Error(result.error || 'Unable to send your enquiry.');
       }
 
+      const receivedMessage = isQuoteRequest
+        ? 'Thank you for requesting a quote. Our team will review your request and contact you using the details provided.'
+        : 'Thank you for contacting Run My Errand. Your enquiry has been received. Our team will review your request and contact you using the details provided.';
       setStatus({
         type: 'success',
-        message: isQuoteRequest
-          ? 'Thank you for requesting a quote. Our team will review your request and contact you using the details provided.'
-          : 'Thank you for contacting Run My Errand. Your enquiry has been received. Our team will review your request and contact you using the details provided.'
+        message: result.emailNotificationSent === false
+          ? `${receivedMessage} The request was saved, but our email notification was delayed. For urgent matters, call or WhatsApp us.`
+          : receivedMessage
       });
       setFormData(initialFormData);
     } catch (error) {

@@ -21,6 +21,7 @@ export function AuthProvider({ children }) {
   const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
   const sessionStartRef = useRef(null);
+  const profileRequestRef = useRef(0);
 
   useEffect(() => {
     if (isDemoMode) {
@@ -37,6 +38,7 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         setCurrentUser(user);
+        const requestId = ++profileRequestRef.current;
         try {
           const token = await user.getIdToken();
           const res = await fetch(`/api/users/${user.uid}`, {
@@ -44,15 +46,18 @@ export function AuthProvider({ children }) {
           });
           if (res.ok) {
             const data = await res.json();
-            setUserData(data);
+            if (requestId === profileRequestRef.current) setUserData(data);
+          } else if (res.status === 404) {
+            if (requestId === profileRequestRef.current) setUserData(null);
           } else {
-            setUserData({ role: "user" });
+            throw new Error(`Unable to load account profile (${res.status}).`);
           }
         } catch (error) {
           console.error("Error fetching user data from MySQL:", error);
-          setUserData({ role: "user" });
+          if (requestId === profileRequestRef.current) setUserData(null);
         }
       } else {
+        profileRequestRef.current += 1;
         setCurrentUser(null);
         setUserData(null);
       }
@@ -141,23 +146,37 @@ export function AuthProvider({ children }) {
       return Promise.resolve(user);
     }
 
-    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-    const user = userCredential.user;
+    const existingUser = auth.currentUser;
+    const user = existingUser?.email?.toLowerCase() === email.trim().toLowerCase()
+      ? existingUser
+      : (await createUserWithEmailAndPassword(auth, email, password)).user;
     const token = await user.getIdToken();
     
-    const response = await fetch('/api/users', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        uid: user.uid,
-        email,
-        ...additionalData
-      })
-    });
-    if (!response.ok) {
-      throw new Error('Unable to create your account profile. Please contact support.');
+    let response;
+    try {
+      response = await fetch('/api/users', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: user.uid,
+          email: user.email,
+          ...additionalData
+        })
+      });
+    } catch (error) {
+      console.error('Account profile request failed:', error);
+      throw new Error('Your account was created, but its profile could not be saved. Check your connection and retry here.');
     }
-    
+
+    if (!response.ok) {
+      const errorBody = await response.json();
+      throw new Error(errorBody.error || 'Your account was created, but its profile could not be saved. Please retry here.');
+    }
+
+    const profile = await response.json();
+    profileRequestRef.current += 1;
+    setCurrentUser(user);
+    setUserData(profile);
     return user;
   };
 
