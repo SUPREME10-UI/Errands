@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import WorldMap from './ui/world-map';
 
+const SPLASH_SEEN_KEY = 'rme_splash_seen';
+
 const routes = [
   { start: { lat: 51.5074, lng: -0.1278 }, end: { lat: 5.6037, lng: -0.1870 } },
   { start: { lat: 40.7128, lng: -74.0060 }, end: { lat: 5.6037, lng: -0.1870 } },
@@ -14,13 +16,23 @@ const routes = [
   { start: { lat: -33.8688, lng: 151.2093 }, end: { lat: 6.6008, lng: 0.4713 } },
 ];
 
-const routeDuration = 2.1;
+const routeDuration = 1.6;
 const routeStagger = 0;
 const mapDuration = (routes.length - 1) * routeStagger + routeDuration;
-const fadeDuration = 0.6;
+const fadeDuration = 0.5;
+
+const shouldSkipSplash = () => {
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+    return sessionStorage.getItem(SPLASH_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 export default function Splash({ onComplete }) {
-  const [visible, setVisible] = useState(true);
+  const [skip] = useState(shouldSkipSplash);
+  const [visible, setVisible] = useState(!skip);
   const [leaving, setLeaving] = useState(false);
 
   useLayoutEffect(() => {
@@ -28,17 +40,28 @@ export default function Splash({ onComplete }) {
   }, []);
 
   useEffect(() => {
+    if (skip) {
+      onComplete();
+      return undefined;
+    }
+
+    try {
+      sessionStorage.setItem(SPLASH_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage access errors in private browsing contexts
+    }
+
     const leaveTimer = window.setTimeout(() => setLeaving(true), mapDuration * 1000);
-    const removeTimer = setTimeout(() => {
+    const removeTimer = window.setTimeout(() => {
       setVisible(false);
       onComplete();
     }, (mapDuration + fadeDuration) * 1000);
 
     return () => {
-      clearTimeout(leaveTimer);
-      clearTimeout(removeTimer);
+      window.clearTimeout(leaveTimer);
+      window.clearTimeout(removeTimer);
     };
-  }, [onComplete]);
+  }, [skip, onComplete]);
 
   if (!visible) return null;
 

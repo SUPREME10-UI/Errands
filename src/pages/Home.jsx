@@ -11,14 +11,18 @@ const heroSlides = [
 
 export default function Home() {
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
 
   useEffect(() => {
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (heroPaused || prefersReducedMotion) return undefined;
+
     const timeoutId = window.setTimeout(() => {
       setHeroSlideIndex((currentIndex) => (currentIndex + 1) % heroSlides.length);
     }, 5000);
 
     return () => window.clearTimeout(timeoutId);
-  }, [heroSlideIndex]);
+  }, [heroSlideIndex, heroPaused]);
 
   const showPreviousHeroSlide = () => {
     setHeroSlideIndex((currentIndex) => (currentIndex - 1 + heroSlides.length) % heroSlides.length);
@@ -87,7 +91,15 @@ export default function Home() {
   return (
     <>
       {/* Hero Section */}
-      <section className="hero" aria-label="Run My Errand featured images" aria-roledescription="carousel">
+      <section
+        className="hero"
+        aria-label="Run My Errand featured images"
+        aria-roledescription="carousel"
+        onMouseEnter={() => setHeroPaused(true)}
+        onMouseLeave={() => setHeroPaused(false)}
+        onFocus={() => setHeroPaused(true)}
+        onBlur={() => setHeroPaused(false)}
+      >
         <div className="hero-slide-backgrounds" id="homepage-hero-slides" aria-hidden="true">
           {heroSlides.map((image, index) => (
             <div

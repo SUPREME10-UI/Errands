@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import Splash from './components/Splash';
@@ -59,22 +59,10 @@ const NavigateToHome = () => <Navigate to="/" replace />;
 
 const AppContent = ({ splashComplete }) => {
   const location = useLocation();
-  const { currentUser } = useAuth();
   const shouldReduceMotion = useReducedMotion();
-  const [isMobileViewport, setIsMobileViewport] = useState(
-    () => window.matchMedia('(max-width: 767px)').matches
-  );
   const isPortal = ['/admin', '/employee', '/rider', '/dashboard', '/logout'].includes(location.pathname);
   const isAuthPage = location.pathname === '/login' || location.pathname === '/signup';
   const isHeaderlessPage = isPortal || isAuthPage || location.pathname === '/book-now';
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(max-width: 767px)');
-    const updateViewport = event => setIsMobileViewport(event.matches);
-    setIsMobileViewport(mediaQuery.matches);
-    mediaQuery.addEventListener('change', updateViewport);
-    return () => mediaQuery.removeEventListener('change', updateViewport);
-  }, []);
 
   useEffect(() => {
     if (location.hash) {
@@ -117,12 +105,7 @@ const AppContent = ({ splashComplete }) => {
           }}
         >
           <Routes>
-            <Route
-              path="/"
-              element={isMobileViewport && splashComplete
-                ? <Navigate to={currentUser ? '/dashboard' : '/login'} replace />
-                : <Home />}
-            />
+            <Route path="/" element={<Home />} />
             <Route path="/about" element={<About />} />
             <Route path="/services" element={<Services />} />
             <Route path="/foundation" element={<Navigate to="/about#rme-foundation" replace />} />

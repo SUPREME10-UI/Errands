@@ -1,9 +1,4 @@
 {
-  "functions": {
-    "api/index.js": {
-      "includeFiles": "database/schema.sql"
-    }
-  },
   "cleanUrls": true,
   "rewrites": [
     {

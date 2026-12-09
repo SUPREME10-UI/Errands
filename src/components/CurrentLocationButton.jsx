@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { LocateFixed } from 'lucide-react';
+import { auth } from '../firebaseConfig';
 import './current-location-button.css';
 
 export default function CurrentLocationButton({ onLocation, locationLabel = 'pickup' }) {
@@ -7,9 +8,16 @@ export default function CurrentLocationButton({ onLocation, locationLabel = 'pic
   const [feedback, setFeedback] = useState(null);
 
   const reverseGeocode = async ({ latitude, longitude }) => {
+    const token = await auth?.currentUser?.getIdToken();
+    if (!token) {
+      throw new Error('Sign in to look up your current location, or enter the address manually.');
+    }
     const response = await fetch('/api/location/reverse', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
       body: JSON.stringify({ latitude, longitude })
     });
     const result = await response.json().catch(() => null);

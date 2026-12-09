@@ -552,6 +552,9 @@ button {
   justify-content: space-between;
   width: 24px;
   height: 18px;
+  background: transparent;
+  border: none;
+  padding: 0;
   cursor: pointer;
   z-index: 101;
 }
